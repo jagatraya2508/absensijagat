@@ -1,7 +1,7 @@
 import Icon from '../components/Icon';
 import PayslipFieldSettings from '../components/PayslipFieldSettings';
-import { useState, useEffect } from 'react';
-import { payrollAPI, settingsAPI } from '../utils/api';
+import { useState, useEffect, useMemo } from 'react';
+import { payrollAPI, settingsAPI, employeesAPI } from '../utils/api';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { parsePayslipFields, payslipShows } from '../utils/payslipFields';
@@ -40,6 +40,13 @@ export default function AdminPayroll() {
     const [showSlipModal, setShowSlipModal] = useState(false);
     const [isMaximized, setIsMaximized] = useState(false);
     const [selectedRun, setSelectedRun] = useState(null);
+    const [detailEmployee, setDetailEmployee] = useState(null);
+    const [detailPage, setDetailPage] = useState(1);
+    const [showEmployeeLookup, setShowEmployeeLookup] = useState(false);
+    const [masterEmployees, setMasterEmployees] = useState([]);
+    const [masterLoading, setMasterLoading] = useState(false);
+    const [masterQuery, setMasterQuery] = useState('');
+    const [masterPage, setMasterPage] = useState(1);
     const [selectedSlip, setSelectedSlip] = useState(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
@@ -93,6 +100,11 @@ export default function AdminPayroll() {
         try {
             const data = await payrollAPI.getById(run.id);
             setSelectedRun(data);
+            setDetailEmployee(null);
+            setDetailPage(1);
+            setShowEmployeeLookup(false);
+            setMasterQuery('');
+            setMasterPage(1);
             setDetailSort({ key: null, direction: 'ascending' });
             setIsMaximized(true);
             setShowDetailModal(true);
@@ -194,6 +206,103 @@ export default function AdminPayroll() {
         const cmp = typeof av === 'string' ? av.localeCompare(bv, 'id') : av - bv;
         return detailSort.direction === 'ascending' ? cmp : -cmp;
     });
+    const PAYROLL_PAGE_SIZE = 10;
+    const filteredDetailItems = detailItems.filter((item) => {
+        if (!detailEmployee) return true;
+        return String(item.user_id) === String(detailEmployee.id);
+    });
+    const detailTotalPages = Math.max(1, Math.ceil(filteredDetailItems.length / PAYROLL_PAGE_SIZE));
+    const detailPageSafe = Math.min(Math.max(1, detailPage), detailTotalPages);
+    const pagedDetailItems = filteredDetailItems.slice((detailPageSafe - 1) * PAYROLL_PAGE_SIZE, detailPageSafe * PAYROLL_PAGE_SIZE);
+    const detailPageStart = filteredDetailItems.length === 0 ? 0 : (detailPageSafe - 1) * PAYROLL_PAGE_SIZE + 1;
+    const detailPageEnd = Math.min(detailPageSafe * PAYROLL_PAGE_SIZE, filteredDetailItems.length);
+    const detailPageNumbers = useMemo(() => {
+        if (detailTotalPages <= 7) return Array.from({ length: detailTotalPages }, (_, index) => index + 1);
+        const pages = new Set([1, detailTotalPages, detailPageSafe, detailPageSafe - 1, detailPageSafe + 1]);
+        if (detailPageSafe <= 3) { pages.add(2); pages.add(3); pages.add(4); }
+        if (detailPageSafe >= detailTotalPages - 2) { pages.add(detailTotalPages - 1); pages.add(detailTotalPages - 2); pages.add(detailTotalPages - 3); }
+        const sorted = [...pages].filter((item) => item >= 1 && item <= detailTotalPages).sort((a, b) => a - b);
+        const result = [];
+        sorted.forEach((item, index) => {
+            if (index > 0 && item - sorted[index - 1] > 1) result.push(`ellipsis-${sorted[index - 1]}`);
+            result.push(item);
+        });
+        return result;
+    }, [detailTotalPages, detailPageSafe]);
+    const LOOKUP_PAGE_SIZE = 10;
+    const masterMatches = masterEmployees.filter((employee) => {
+        const query = masterQuery.trim().toLowerCase();
+        if (!query) return true;
+        return [employee.name, employee.employee_id, employee.department, employee.division, employee.position]
+            .some((value) => String(value || '').toLowerCase().includes(query));
+    });
+    const masterTotalPages = Math.max(1, Math.ceil(masterMatches.length / LOOKUP_PAGE_SIZE));
+    const masterPageSafe = Math.min(Math.max(1, masterPage), masterTotalPages);
+    const pagedMaster = masterMatches.slice((masterPageSafe - 1) * LOOKUP_PAGE_SIZE, masterPageSafe * LOOKUP_PAGE_SIZE);
+    const masterPageStart = masterMatches.length === 0 ? 0 : (masterPageSafe - 1) * LOOKUP_PAGE_SIZE + 1;
+    const masterPageEnd = Math.min(masterPageSafe * LOOKUP_PAGE_SIZE, masterMatches.length);
+    const masterPageNumbers = useMemo(() => {
+        if (masterTotalPages <= 7) return Array.from({ length: masterTotalPages }, (_, index) => index + 1);
+        const pages = new Set([1, masterTotalPages, masterPageSafe, masterPageSafe - 1, masterPageSafe + 1]);
+        if (masterPageSafe <= 3) { pages.add(2); pages.add(3); pages.add(4); }
+        if (masterPageSafe >= masterTotalPages - 2) { pages.add(masterTotalPages - 1); pages.add(masterTotalPages - 2); pages.add(masterTotalPages - 3); }
+        const sorted = [...pages].filter((item) => item >= 1 && item <= masterTotalPages).sort((a, b) => a - b);
+        const result = [];
+        sorted.forEach((item, index) => {
+            if (index > 0 && item - sorted[index - 1] > 1) result.push(`ellipsis-${sorted[index - 1]}`);
+            result.push(item);
+        });
+        return result;
+    }, [masterTotalPages, masterPageSafe]);
+
+    async function openEmployeeLookup() {
+        setShowEmployeeLookup(true);
+        setMasterQuery('');
+        setMasterPage(1);
+        if (masterEmployees.length > 0) return;
+        setMasterLoading(true);
+        try {
+            const data = await employeesAPI.getAll();
+            setMasterEmployees(Array.isArray(data) ? data : []);
+        } catch (err) {
+            const fromPayroll = (selectedRun?.items || []).map((item) => ({
+                id: item.user_id,
+                employee_id: item.employee_id,
+                name: item.user_name,
+                department: item.department,
+                division: item.division,
+                position: item.position,
+                is_active: true
+            }));
+            setMasterEmployees(fromPayroll);
+            if (fromPayroll.length === 0) {
+                alert('Gagal memuat master karyawan: ' + (err.message || 'terjadi kesalahan'));
+                setShowEmployeeLookup(false);
+            }
+        } finally {
+            setMasterLoading(false);
+        }
+    }
+
+    function choosePayrollEmployee(employee) {
+        setDetailEmployee(employee);
+        setDetailPage(1);
+        setShowEmployeeLookup(false);
+    }
+    const detailTotals = filteredDetailItems.reduce((sum, item) => {
+        sum.basic += parseFloat(item.basic_salary) || 0;
+        sum.allowance += (parseFloat(item.transport_allowance) || 0) + (parseFloat(item.meal_allowance) || 0) + (parseFloat(item.appreciation_allowance) || 0);
+        sum.overtimeHours += parseFloat(item.overtime_hours) || 0;
+        sum.overtime += parseFloat(item.overtime_amount) || 0;
+        sum.tuang += parseFloat(item.tuang_amount) || 0;
+        sum.gross += parseFloat(item.gross_income) || 0;
+        sum.bpjs += (parseFloat(item.bpjs_kes_employee) || 0) + (parseFloat(item.bpjs_jht_employee) || 0) + (parseFloat(item.bpjs_jp_employee) || 0);
+        sum.pph += parseFloat(item.pph21_amount) || 0;
+        sum.late += parseFloat(item.late_deduction) || 0;
+        sum.loan += parseFloat(item.loan_deduction) || 0;
+        sum.net += parseFloat(item.net_salary) || 0;
+        return sum;
+    }, { basic: 0, allowance: 0, overtimeHours: 0, overtime: 0, tuang: 0, gross: 0, bpjs: 0, pph: 0, late: 0, loan: 0, net: 0 });
 
     function sortMark(key) {
         if (detailSort.key !== key) return <Icon name="ArrowUpDown" size={12} />;
@@ -500,6 +609,28 @@ export default function AdminPayroll() {
                         </div>
                         <div className="modal-body">
                             {selectedRun.items && selectedRun.items.length > 0 ? (
+                                <>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                                        <button type="button" className="btn btn-outline" onClick={openEmployeeLookup}>
+                                            <Icon name="Search" size={16} inline /> Cari Karyawan
+                                        </button>
+                                        {detailEmployee ? (
+                                            <>
+                                                <span style={{ fontWeight: 600 }}>{detailEmployee.name}</span>
+                                                <span style={{ color: 'var(--gray-500)', fontSize: '0.8rem' }}>{detailEmployee.employee_id}</span>
+                                                <button type="button" className="btn btn-outline" onClick={() => { setDetailEmployee(null); setDetailPage(1); }}>
+                                                    Semua
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <span style={{ color: 'var(--gray-500)', fontSize: '0.85rem' }}>Semua karyawan di payroll ini</span>
+                                        )}
+                                    </div>
+                                    <span style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>
+                                        {filteredDetailItems.length} karyawan
+                                    </span>
+                                </div>
                                 <div className="table-container">
                                 <table className="table payroll-detail-table">
                                     <thead>
@@ -522,7 +653,7 @@ export default function AdminPayroll() {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {detailItems.map(item => {
+                                        {pagedDetailItems.map(item => {
                                             const bpjsTotal = parseFloat(item.bpjs_kes_employee) + parseFloat(item.bpjs_jht_employee) + parseFloat(item.bpjs_jp_employee);
                                             const tunjangan = parseFloat(item.transport_allowance) + parseFloat(item.meal_allowance) + parseFloat(item.appreciation_allowance || 0);
                                             return (
@@ -555,28 +686,73 @@ export default function AdminPayroll() {
                                                 </tr>
                                             );
                                         })}
+                                        {pagedDetailItems.length === 0 && (
+                                            <tr>
+                                                <td colSpan={15} style={{ textAlign: 'center', color: 'var(--gray-500)', padding: '1.25rem' }}>
+                                                    Karyawan ini tidak ada di payroll periode ini
+                                                </td>
+                                            </tr>
+                                        )}
                                     </tbody>
                                     <tfoot>
                                         <tr style={{ borderTop: '2px solid rgba(255,255,255,0.2)' }}>
-                                            <td style={{ fontWeight: 700 }}>TOTAL</td>
+                                            <td style={{ fontWeight: 700 }}>{detailEmployee ? 'TOTAL FILTER' : 'TOTAL'}</td>
                                             <td></td>
                                             <td></td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.basic_salary), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.transport_allowance) + parseFloat(i.meal_allowance) + parseFloat(i.appreciation_allowance || 0), 0))}</td>
-                                            <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{selectedRun.items.reduce((s, i) => s + parseFloat(i.overtime_hours), 0)} jam</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.overtime_amount), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.tuang_amount || 0), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.gross_income), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.bpjs_kes_employee) + parseFloat(i.bpjs_jht_employee) + parseFloat(i.bpjs_jp_employee), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.pph21_amount), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.late_deduction || 0), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.loan_deduction), 0))}</td>
-                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--success-500)', whiteSpace: 'nowrap' }}>{formatCurrency(selectedRun.items.reduce((s, i) => s + parseFloat(i.net_salary), 0))}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.basic)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.allowance)}</td>
+                                            <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{detailTotals.overtimeHours} jam</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.overtime)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.tuang)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.gross)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(detailTotals.bpjs)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(detailTotals.pph)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(detailTotals.late)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(detailTotals.loan)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--success-500)', whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.net)}</td>
                                             <td></td>
                                         </tr>
                                     </tfoot>
                                 </table>
                                 </div>
+                                <div className="history-pager">
+                                    <span>Menampilkan {detailPageStart}-{detailPageEnd} dari {filteredDetailItems.length} karyawan</span>
+                                    <div>
+                                        <button type="button" className="btn btn-outline" title="Halaman pertama" disabled={detailPageSafe <= 1} onClick={() => setDetailPage(1)} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                            <Icon name="ChevronsLeft" size={16} />
+                                        </button>
+                                        <button type="button" className="btn btn-outline" title="Halaman sebelumnya" disabled={detailPageSafe <= 1} onClick={() => setDetailPage((current) => Math.max(1, current - 1))} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                            <Icon name="ChevronLeft" size={16} />
+                                        </button>
+                                        {detailPageNumbers.map((item) => (
+                                            typeof item === 'number' ? (
+                                                <button
+                                                    key={item}
+                                                    type="button"
+                                                    className="btn btn-outline"
+                                                    onClick={() => setDetailPage(item)}
+                                                    style={{
+                                                        minWidth: 36,
+                                                        height: 36,
+                                                        padding: '0 0.55rem',
+                                                        background: item === detailPageSafe ? 'var(--primary, #7f1d1d)' : '#fff',
+                                                        color: item === detailPageSafe ? '#fff' : 'var(--gray-800)',
+                                                        borderColor: item === detailPageSafe ? 'var(--primary, #7f1d1d)' : 'var(--gray-200)'
+                                                    }}
+                                                >
+                                                    {item}
+                                                </button>
+                                            ) : <span key={item} className="history-pager-ellipsis">…</span>
+                                        ))}
+                                        <button type="button" className="btn btn-outline" title="Halaman berikutnya" disabled={detailPageSafe >= detailTotalPages} onClick={() => setDetailPage((current) => Math.min(detailTotalPages, current + 1))} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                            <Icon name="ChevronRight" size={16} />
+                                        </button>
+                                        <button type="button" className="btn btn-outline" title="Halaman terakhir" disabled={detailPageSafe >= detailTotalPages} onClick={() => setDetailPage(detailTotalPages)} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                            <Icon name="ChevronsRight" size={16} />
+                                        </button>
+                                    </div>
+                                </div>
+                                </>
                             ) : (
                                 <p style={{ color: 'var(--gray-500)', textAlign: 'center' }}>Tidak ada data</p>
                             )}
@@ -592,6 +768,109 @@ export default function AdminPayroll() {
                                 {selectedRun.status === 'draft' && (
                                     <button className="btn btn-success" onClick={() => handleFinalize(selectedRun.id)}><Icon name="CheckCircle2" size={16} inline /> Finalisasi Payroll</button>
                                 )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showEmployeeLookup && (
+                <div className="modal-overlay payroll-lookup-overlay" onClick={() => setShowEmployeeLookup(false)}>
+                    <div className="modal payroll-lookup-modal" onClick={(event) => event.stopPropagation()}>
+                        <div className="modal-header">
+                            <div>
+                                <h2 className="modal-title">Master Data Karyawan</h2>
+                                <p style={{ margin: '0.2rem 0 0', color: 'var(--gray-500)', fontSize: '0.8rem' }}>Pilih karyawan untuk menampilkan gaji di payroll ini.</p>
+                            </div>
+                            <button type="button" className="btn btn-outline" onClick={() => setShowEmployeeLookup(false)}>Tutup</button>
+                        </div>
+                        <div className="modal-body">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+                                <input
+                                    className="form-input"
+                                    placeholder="Cari nama, ID, departemen, jabatan..."
+                                    value={masterQuery}
+                                    onChange={(event) => { setMasterQuery(event.target.value); setMasterPage(1); }}
+                                    style={{ maxWidth: 360 }}
+                                    autoFocus
+                                />
+                                <span style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>{masterMatches.length} karyawan</span>
+                            </div>
+                            {masterLoading ? (
+                                <div style={{ textAlign: 'center', padding: '2rem' }}>
+                                    <div className="loading-spinner" style={{ margin: '0 auto' }} />
+                                </div>
+                            ) : (
+                                <div className="table-container">
+                                    <table className="table">
+                                        <thead>
+                                            <tr>
+                                                <th>ID Karyawan</th>
+                                                <th>Nama</th>
+                                                <th>Departemen</th>
+                                                <th>Divisi</th>
+                                                <th>Jabatan</th>
+                                                <th>Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {pagedMaster.map((employee) => (
+                                                <tr key={employee.id} onClick={() => choosePayrollEmployee(employee)} style={{ cursor: 'pointer' }}>
+                                                    <td>{employee.employee_id || '-'}</td>
+                                                    <td style={{ fontWeight: 600 }}>{employee.name}</td>
+                                                    <td>{employee.department || '-'}</td>
+                                                    <td>{employee.division || '-'}</td>
+                                                    <td>{employee.position || '-'}</td>
+                                                    <td>{employee.is_active === false ? 'Tidak aktif' : 'Aktif'}</td>
+                                                </tr>
+                                            ))}
+                                            {pagedMaster.length === 0 && (
+                                                <tr>
+                                                    <td colSpan={6} style={{ textAlign: 'center', color: 'var(--gray-500)', padding: '1.25rem' }}>
+                                                        Karyawan tidak ditemukan
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                            <div className="history-pager">
+                                <span>Menampilkan {masterPageStart}-{masterPageEnd} dari {masterMatches.length} karyawan</span>
+                                <div>
+                                    <button type="button" className="btn btn-outline" disabled={masterPageSafe <= 1} onClick={() => setMasterPage(1)} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                        <Icon name="ChevronsLeft" size={16} />
+                                    </button>
+                                    <button type="button" className="btn btn-outline" disabled={masterPageSafe <= 1} onClick={() => setMasterPage((current) => Math.max(1, current - 1))} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                        <Icon name="ChevronLeft" size={16} />
+                                    </button>
+                                    {masterPageNumbers.map((item) => (
+                                        typeof item === 'number' ? (
+                                            <button
+                                                key={item}
+                                                type="button"
+                                                className={`btn btn-outline${item === masterPageSafe ? ' is-active' : ''}`}
+                                                onClick={() => setMasterPage(item)}
+                                                style={{
+                                                    minWidth: 36,
+                                                    height: 36,
+                                                    padding: '0 0.55rem',
+                                                    background: item === masterPageSafe ? 'var(--primary, #7f1d1d)' : '#fff',
+                                                    color: item === masterPageSafe ? '#fff' : 'var(--gray-800)',
+                                                    borderColor: item === masterPageSafe ? 'var(--primary, #7f1d1d)' : 'var(--gray-200)'
+                                                }}
+                                            >
+                                                {item}
+                                            </button>
+                                        ) : <span key={item} className="history-pager-ellipsis">…</span>
+                                    ))}
+                                    <button type="button" className="btn btn-outline" disabled={masterPageSafe >= masterTotalPages} onClick={() => setMasterPage((current) => Math.min(masterTotalPages, current + 1))} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                        <Icon name="ChevronRight" size={16} />
+                                    </button>
+                                    <button type="button" className="btn btn-outline" disabled={masterPageSafe >= masterTotalPages} onClick={() => setMasterPage(masterTotalPages)} style={{ minWidth: 36, height: 36, padding: 0 }}>
+                                        <Icon name="ChevronsRight" size={16} />
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>

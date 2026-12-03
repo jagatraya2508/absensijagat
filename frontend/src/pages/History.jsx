@@ -4,7 +4,7 @@ import { attendanceAPI, authAPI, reportsAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
 
-const HISTORY_PAGE_SIZE = 20;
+const HISTORY_PAGE_SIZE = 10;
 
 function toYmd(value) {
     if (!value) return '';
@@ -234,6 +234,43 @@ export default function History() {
     const pagedRows = rows.slice((pageSafe - 1) * HISTORY_PAGE_SIZE, pageSafe * HISTORY_PAGE_SIZE);
     const pageStart = rows.length === 0 ? 0 : (pageSafe - 1) * HISTORY_PAGE_SIZE + 1;
     const pageEnd = Math.min(pageSafe * HISTORY_PAGE_SIZE, rows.length);
+    const pageNumbers = useMemo(() => {
+        if (totalPages <= 7) return Array.from({ length: totalPages }, (_, index) => index + 1);
+        const pages = new Set([1, totalPages, pageSafe, pageSafe - 1, pageSafe + 1]);
+        if (pageSafe <= 3) {
+            pages.add(2);
+            pages.add(3);
+            pages.add(4);
+        }
+        if (pageSafe >= totalPages - 2) {
+            pages.add(totalPages - 1);
+            pages.add(totalPages - 2);
+            pages.add(totalPages - 3);
+        }
+        const sorted = [...pages].filter((item) => item >= 1 && item <= totalPages).sort((a, b) => a - b);
+        const result = [];
+        sorted.forEach((item, index) => {
+            if (index > 0 && item - sorted[index - 1] > 1) result.push(`ellipsis-${sorted[index - 1]}`);
+            result.push(item);
+        });
+        return result;
+    }, [totalPages, pageSafe]);
+    const pagerBtnStyle = (active, disabled) => ({
+        minWidth: 36,
+        height: 36,
+        padding: '0 0.55rem',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 'var(--radius-md)',
+        border: active ? '1px solid var(--primary, #7f1d1d)' : '1px solid var(--gray-200)',
+        background: active ? 'var(--primary, #7f1d1d)' : '#fff',
+        color: active ? '#fff' : 'var(--gray-800)',
+        fontWeight: 600,
+        fontSize: '0.85rem',
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.45 : 1
+    });
 
     const summaryItems = [
         ['Tepat waktu', stats.onTime],
@@ -416,32 +453,33 @@ export default function History() {
                                 </tbody>
                             </table>
                         </div>
-                    </div>
-
-                    {rows.length > HISTORY_PAGE_SIZE && (
-                        <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>
-                                Menampilkan {pageStart}–{pageEnd} dari {rows.length} riwayat
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                <button type="button" className="btn btn-outline" disabled={pageSafe <= 1} onClick={() => setPage(1)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                        <div className="history-pager">
+                            <span>Menampilkan {pageStart}-{pageEnd} dari {rows.length} riwayat</span>
+                            <div>
+                                <button type="button" className="btn btn-outline" title="Halaman pertama" disabled={pageSafe <= 1} onClick={() => setPage(1)} style={pagerBtnStyle(false, pageSafe <= 1)}>
                                     <Icon name="ChevronsLeft" size={16} />
                                 </button>
-                                <button type="button" className="btn btn-outline" disabled={pageSafe <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                <button type="button" className="btn btn-outline" title="Halaman sebelumnya" disabled={pageSafe <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} style={pagerBtnStyle(false, pageSafe <= 1)}>
                                     <Icon name="ChevronLeft" size={16} />
                                 </button>
-                                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--gray-800)', padding: '0 0.35rem' }}>
-                                    {pageSafe} / {totalPages}
-                                </span>
-                                <button type="button" className="btn btn-outline" disabled={pageSafe >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                {pageNumbers.map((item) => (
+                                    typeof item === 'number' ? (
+                                        <button key={item} type="button" className="btn btn-outline" onClick={() => setPage(item)} style={pagerBtnStyle(item === pageSafe, false)}>
+                                            {item}
+                                        </button>
+                                    ) : (
+                                        <span key={item} className="history-pager-ellipsis">…</span>
+                                    )
+                                ))}
+                                <button type="button" className="btn btn-outline" title="Halaman berikutnya" disabled={pageSafe >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} style={pagerBtnStyle(false, pageSafe >= totalPages)}>
                                     <Icon name="ChevronRight" size={16} />
                                 </button>
-                                <button type="button" className="btn btn-outline" disabled={pageSafe >= totalPages} onClick={() => setPage(totalPages)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                <button type="button" className="btn btn-outline" title="Halaman terakhir" disabled={pageSafe >= totalPages} onClick={() => setPage(totalPages)} style={pagerBtnStyle(false, pageSafe >= totalPages)}>
                                     <Icon name="ChevronsRight" size={16} />
                                 </button>
                             </div>
                         </div>
-                    )}
+                    </div>
                 </>
             )}
         </div>
