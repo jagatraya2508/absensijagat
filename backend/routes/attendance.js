@@ -729,10 +729,12 @@ router.get('/history', authenticateToken, async (req, res) => {
         const isAdmin = req.user.role === 'admin';
 
         let query = `
-      SELECT ar.*, al.name as location_name, u.name as user_name, u.employee_id, u.photo as user_photo
+      SELECT ar.*, al.name as location_name, u.name as user_name, u.employee_id, u.photo as user_photo,
+             ed.position, ed.department
       FROM attendance_records ar
       LEFT JOIN attendance_locations al ON ar.location_id = al.id
       LEFT JOIN users u ON ar.user_id = u.id
+      LEFT JOIN employee_details ed ON ed.user_id = u.id
     `;
         const params = [];
         const conditions = [];
@@ -777,12 +779,15 @@ router.get('/history', authenticateToken, async (req, res) => {
                 u.id as user_id,
                 u.name as user_name,
                 u.employee_id,
+                ed.position,
+                ed.department,
                 d.date::date as leave_date,
                 lr.id as leave_id,
                 lr.type as leave_type,
                 lr.reason as leave_reason
               FROM leave_requests lr
               JOIN users u ON lr.user_id = u.id
+              LEFT JOIN employee_details ed ON ed.user_id = u.id
               CROSS JOIN LATERAL generate_series(lr.start_date, lr.end_date, '1 day') AS d(date)
               WHERE lr.status = 'approved'
             `;
@@ -816,6 +821,8 @@ router.get('/history', authenticateToken, async (req, res) => {
             recorded_at: row.leave_date,
             user_name: row.user_name,
             employee_id: row.employee_id,
+            position: row.position || null,
+            department: row.department || null,
             is_off_day: false,
             photo_path: null,
             location_name: null,
@@ -833,9 +840,11 @@ router.get('/history', authenticateToken, async (req, res) => {
 
         const offParams = [];
         let offQuery = `
-              SELECT uod.off_date, u.name as user_name, u.employee_id, u.id as user_id
+              SELECT uod.off_date, u.name as user_name, u.employee_id, u.id as user_id,
+                     ed.position, ed.department
               FROM user_off_days uod
               JOIN users u ON uod.user_id = u.id
+              LEFT JOIN employee_details ed ON ed.user_id = u.id
             `;
 
         const offConditions = [];
@@ -873,6 +882,8 @@ router.get('/history', authenticateToken, async (req, res) => {
             recorded_at: row.off_date,
             user_name: row.user_name,
             employee_id: row.employee_id,
+            position: row.position || null,
+            department: row.department || null,
             is_off_day: true,
             photo_path: null,
             location_name: null,
@@ -883,14 +894,156 @@ router.get('/history', authenticateToken, async (req, res) => {
             notes: 'Hari Libur'
         }));
 
-        // Merge attendance records with off day records + leave records
         const allRecords = [...result.rows, ...offDayRecords, ...leaveRecords];
+        try {
+            const shiftResult = await pool.query(`
+                SELECT esa.user_id,
+                       to_char(esa.assignment_date, 'YYYY-MM-DD') AS assignment_date,
+                       ws.name AS shift_name,
+                       to_char(ws.start_time, 'HH24:MI') AS schedule_in,
+                       to_char(ws.end_time, 'HH24:MI') AS schedule_out,
+                       to_char(COALESCE(br.start_time, ws.break_start), 'HH24:MI') AS schedule_break_start,
+                       to_char(COALESCE(br.end_time, ws.break_end), 'HH24:MI') AS schedule_break_end
+                FROM employee_shift_assignments esa
+                JOIN work_shifts ws ON ws.id = esa.shift_id
+                LEFT JOIN LATERAL (
+                    SELECT start_time, end_time
+                    FROM work_shift_breaks
+                    WHERE shift_id = ws.id
+                    ORDER BY break_order
+                    LIMIT 1
+                ) br ON true
+                WHERE ($1::date IS NULL OR esa.assignment_date >= $1::date)
+                  AND ($2::date IS NULL OR esa.assignment_date <= $2::date)
+            `, [start_date || null, end_date || null]);
+            const shiftByUserDate = new Map(
+                shiftResult.rows.map((row) => [`${row.user_id}|${row.assignment_date}`, row])
+            );
+            for (const record of allRecords) {
+                const raw = record.recorded_at;
+                let day = '';
+                if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                    day = raw;
+                } else if (raw) {
+                    const parsed = raw instanceof Date ? raw : new Date(raw);
+                    if (!Number.isNaN(parsed.getTime())) {
+                        day = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                    }
+                }
+                const shift = shiftByUserDate.get(`${record.user_id}|${day}`);
+                if (!shift) continue;
+                record.shift_name = shift.shift_name;
+                record.schedule_in = shift.schedule_in;
+                record.schedule_out = shift.schedule_out;
+                record.schedule_break_start = shift.schedule_break_start;
+                record.schedule_break_end = shift.schedule_break_end;
+            }
+        } catch (shiftError) {
+            console.error('Attach shift to history skipped:', shiftError.message);
+        }
+
+        // Merge attendance records with off day records + leave records
         // Sort by date descending
         allRecords.sort((a, b) => new Date(b.recorded_at) - new Date(a.recorded_at));
 
         res.json(allRecords);
     } catch (error) {
         console.error('Get attendance history error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.get('/:id/photo', authenticateToken, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        if (!id) {
+            return res.status(400).json({ error: 'Data absensi tidak valid' });
+        }
+
+        const result = await pool.query(
+            'SELECT user_id, photo_path FROM attendance_records WHERE id = $1',
+            [id]
+        );
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'Data absensi tidak ditemukan' });
+        }
+
+        const record = result.rows[0];
+        const canView = ['admin', 'super_admin', 'superadmin'].includes(req.user.role) || record.user_id === req.user.id;
+        if (!canView) {
+            return res.status(403).json({ error: 'Akses ditolak' });
+        }
+        if (!record.photo_path || record.photo_path === 'manual') {
+            return res.status(404).json({ error: 'Foto tidak ada' });
+        }
+
+        const publicPath = String(record.photo_path).startsWith('/')
+            ? String(record.photo_path)
+            : `/${record.photo_path}`;
+        if (!publicPath.startsWith('/uploads/')) {
+            return res.status(404).json({ error: 'File foto tidak ditemukan' });
+        }
+
+        const uploadsRoot = path.resolve(__dirname, '../uploads');
+        const relative = publicPath.replace(/^[/\\]+/, '');
+        const fullPath = path.resolve(__dirname, '..', relative);
+        if (fullPath.startsWith(uploadsRoot) && fs.existsSync(fullPath)) {
+            return res.sendFile(fullPath);
+        }
+
+        const origin = String(process.env.ATTENDANCE_PHOTO_ORIGIN || '').trim().replace(/\/$/, '');
+        if (!origin) {
+            return res.status(404).json({ error: 'File foto tidak ditemukan' });
+        }
+
+        const remote = await fetch(`${origin}${publicPath}`);
+        if (!remote.ok) {
+            return res.status(404).json({ error: 'File foto tidak ditemukan' });
+        }
+        const contentType = remote.headers.get('content-type') || 'image/jpeg';
+        if (!contentType.startsWith('image/')) {
+            return res.status(404).json({ error: 'File foto tidak ditemukan' });
+        }
+        const body = Buffer.from(await remote.arrayBuffer());
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(body);
+    } catch (error) {
+        console.error('Get attendance photo error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.get('/:id', authenticateToken, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        if (!id) {
+            return res.status(400).json({ error: 'Data absensi tidak valid' });
+        }
+
+        const result = await pool.query(`
+            SELECT ar.*, al.name as location_name, u.name as user_name, u.employee_id, u.photo as user_photo,
+                   ed.position, ed.department
+            FROM attendance_records ar
+            LEFT JOIN attendance_locations al ON ar.location_id = al.id
+            LEFT JOIN users u ON ar.user_id = u.id
+            LEFT JOIN employee_details ed ON ed.user_id = u.id
+            WHERE ar.id = $1
+        `, [id]);
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'Data absensi tidak ditemukan' });
+        }
+
+        const record = result.rows[0];
+        const isAdmin = ['admin', 'super_admin', 'superadmin'].includes(req.user.role);
+        if (!isAdmin && record.user_id !== req.user.id) {
+            return res.status(403).json({ error: 'Akses ditolak' });
+        }
+
+        res.json(record);
+    } catch (error) {
+        console.error('Get attendance record error:', error);
         res.status(500).json({ error: 'Terjadi kesalahan server' });
     }
 });

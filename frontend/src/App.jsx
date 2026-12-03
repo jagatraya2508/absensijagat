@@ -10,6 +10,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Attendance from './pages/Attendance';
 import History from './pages/History';
+import HistoryDetail from './pages/HistoryDetail';
 import AdminLocations from './pages/AdminLocations';
 import AdminUsers from './pages/AdminUsers';
 import AdminReports from './pages/AdminReports';
@@ -219,6 +220,17 @@ function AppRoutes() {
                     <ProtectedRoute>
                         <AppLayout>
                             <History />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/history/:id"
+                element={
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <HistoryDetail />
                         </AppLayout>
                     </ProtectedRoute>
                 }

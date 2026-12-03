@@ -1,128 +1,161 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { attendanceAPI, authAPI, reportsAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import ImageModal from '../components/ImageModal';
 import Icon from '../components/Icon';
 
-const HISTORY_PAGE_SIZE = 10;
+const HISTORY_PAGE_SIZE = 20;
 
-function pairCheckInOut(records) {
-    const sorted = [...records].sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
-    const specials = [];
-    const checkIns = [];
-    const checkOuts = [];
-
-    for (const record of sorted) {
-        if (record.type === 'check_in') checkIns.push(record);
-        else if (record.type === 'check_out') checkOuts.push(record);
-        else specials.push(record);
-    }
-
-    const pairs = [];
-    const max = Math.max(checkIns.length, checkOuts.length);
-    for (let i = 0; i < max; i++) {
-        pairs.push({ checkIn: checkIns[i] || null, checkOut: checkOuts[i] || null });
-    }
-    return { specials, pairs };
+function toYmd(value) {
+    if (!value) return '';
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function AttendancePhoto({ record, fallbackName, fallbackPhoto, caption, onOpen }) {
-    if (record.photo_path && record.photo_path !== 'manual') {
-        return (
-            <img
-                src={record.photo_path}
-                alt={record.type}
-                className="photo-thumb-lg"
-                onClick={() => onOpen({
-                    src: record.photo_path,
-                    caption,
-                    isOpen: true
-                })}
-            />
-        );
-    }
-    if (record.user_photo || fallbackPhoto) {
-        return (
-            <img
-                src={record.user_photo || fallbackPhoto}
-                alt="Profil"
-                className="photo-thumb-lg"
-                style={{ objectFit: 'cover' }}
-            />
-        );
-    }
-    return (
-        <div
-            className="photo-thumb-lg"
-            style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'var(--primary-500)',
-                color: 'white',
-                fontSize: '1.25rem',
-                fontWeight: 'bold',
-                textTransform: 'uppercase'
-            }}
-        >
-            {(record.user_name || fallbackName || '?').charAt(0)}
-        </div>
-    );
+function todayYmd() {
+    return toYmd(new Date());
 }
 
-function AttendanceSlot({ record, emptyLabel, fallbackName, fallbackPhoto, isAdmin, onOpen, onDelete, formatTime, formatDate }) {
-    if (!record) {
-        return (
-            <div className="history-io-slot is-empty">
-                <span>{emptyLabel}</span>
-            </div>
-        );
+function minutesOf(value) {
+    if (!value) return null;
+    const match = String(value).match(/(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function formatClock(value) {
+    if (!value) return '';
+    return new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDay(ymd) {
+    const [year, month, day] = ymd.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+    });
+}
+
+function leaveLabel(leaveType) {
+    switch (leaveType) {
+        case 'late': return 'Izin terlambat';
+        case 'leave': return 'Cuti';
+        case 'sick': return 'Sakit';
+        case 'change_off': return 'Tukar libur';
+        default: return 'Izin';
+    }
+}
+
+function buildRows(records) {
+    const groups = new Map();
+    for (const record of records || []) {
+        const date = toYmd(record.recorded_at);
+        if (!date) continue;
+        const key = `${record.user_id || 'unknown'}|${date}`;
+        if (!groups.has(key)) {
+            groups.set(key, {
+                key,
+                date,
+                user_id: record.user_id,
+                name: record.user_name,
+                employee_id: record.employee_id,
+                position: record.position,
+                department: record.department,
+                photo: record.user_photo,
+                shift_name: record.shift_name || '',
+                schedule_in: record.schedule_in || '',
+                schedule_out: record.schedule_out || '',
+                schedule_break_start: record.schedule_break_start || '',
+                schedule_break_end: record.schedule_break_end || '',
+                checkIns: [],
+                checkOuts: [],
+                leave: null,
+                off: false
+            });
+        }
+        const group = groups.get(key);
+        if (!group.shift_name && record.shift_name) {
+            group.shift_name = record.shift_name;
+            group.schedule_in = record.schedule_in || '';
+            group.schedule_out = record.schedule_out || '';
+            group.schedule_break_start = record.schedule_break_start || '';
+            group.schedule_break_end = record.schedule_break_end || '';
+        }
+        if (record.type === 'check_in') group.checkIns.push(record);
+        else if (record.type === 'check_out') group.checkOuts.push(record);
+        else if (record.type === 'off_day') group.off = true;
+        else if (record.type === 'leave') group.leave = record;
     }
 
-    const isCheckIn = record.type === 'check_in';
+    const rows = [];
+    for (const group of groups.values()) {
+        group.checkIns.sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
+        group.checkOuts.sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at));
+        const count = Math.max(group.checkIns.length, group.checkOuts.length, 1);
+        for (let index = 0; index < count; index += 1) {
+            const checkIn = group.checkIns[index] || null;
+            const checkOut = group.checkOuts[index] || null;
+            if (index > 0 && !checkIn && !checkOut) continue;
+            const scheduleIn = minutesOf(group.schedule_in);
+            const scheduleOut = minutesOf(group.schedule_out);
+            const inMinutes = checkIn ? minutesOf(formatClock(checkIn.recorded_at)) : null;
+            const outMinutes = checkOut ? minutesOf(formatClock(checkOut.recorded_at)) : null;
+            rows.push({
+                ...group,
+                pair: index,
+                checkIn,
+                checkOut,
+                late: scheduleIn != null && inMinutes != null && inMinutes > scheduleIn,
+                early: scheduleOut != null && outMinutes != null && outMinutes < scheduleOut
+            });
+        }
+    }
+    return rows;
+}
 
+function summarize(rows) {
+    const today = todayYmd();
+    const stats = {
+        onTime: 0,
+        late: 0,
+        early: 0,
+        noOut: 0,
+        noIn: 0,
+        invalid: 0,
+        dayOff: 0,
+        izinTerlambat: 0,
+        cuti: 0
+    };
+    for (const row of rows) {
+        if (row.pair !== 0) continue;
+        if (row.off && !row.checkIn && !row.leave) stats.dayOff += 1;
+        if (row.leave?.leave_type === 'late') stats.izinTerlambat += 1;
+        if (row.leave?.leave_type === 'leave') stats.cuti += 1;
+        if (!row.checkIn && !row.off && !row.leave) stats.noIn += 1;
+        if (row.checkIn && !row.checkOut && row.date < today) stats.noOut += 1;
+        if (row.checkIn) {
+            if (row.checkIn.is_valid === false) stats.invalid += 1;
+            else if (row.late) stats.late += 1;
+            else stats.onTime += 1;
+        }
+        if (row.early) stats.early += 1;
+        if (row.checkOut && row.checkOut.is_valid === false) stats.invalid += 1;
+    }
+    return stats;
+}
+
+function TimeLink({ record, tone }) {
+    if (!record || String(record.id).startsWith('leave_') || String(record.id).startsWith('off_')) {
+        return <span className="history-time-empty">-</span>;
+    }
     return (
-        <div className={`history-io-slot ${isCheckIn ? 'is-in' : 'is-out'}`}>
-            <AttendancePhoto
-                record={record}
-                fallbackName={fallbackName}
-                fallbackPhoto={fallbackPhoto}
-                caption={`${record.user_name || fallbackName} - ${formatDate(record.recorded_at)} ${formatTime(record.recorded_at)}`}
-                onOpen={onOpen}
-            />
-            <div className="history-io-meta">
-                <div className="history-io-row">
-                    <span className={`badge ${isCheckIn ? 'badge-primary' : 'badge-warning'}`}>
-                        {isCheckIn ? 'Masuk' : 'Pulang'}
-                    </span>
-                    <span className="history-io-time">{formatTime(record.recorded_at)}</span>
-                </div>
-                <div className="history-io-location">
-                    <Icon name="MapPin" size={14} inline /> {record.location_name || 'Lokasi tidak diketahui'}
-                </div>
-                {record.notes && (
-                    <div className="history-io-notes">
-                        <Icon name="MessageSquare" size={14} inline /> {record.notes}
-                    </div>
-                )}
-                <div className="history-io-footer">
-                    <span className={`badge ${record.is_valid ? 'badge-success' : 'badge-warning'}`}>
-                        {record.is_valid ? 'Valid' : `${Math.round(record.distance_meters || 0)}m`}
-                    </span>
-                    <span className="history-io-coords">
-                        {record.latitude ? parseFloat(record.latitude).toFixed(4) : '-'}, {record.longitude ? parseFloat(record.longitude).toFixed(4) : '-'}
-                    </span>
-                    {isAdmin && (
-                        <button
-                            className="btn btn-danger history-io-delete"
-                            onClick={() => onDelete(record.id)}
-                        >
-                            <Icon name="Trash2" size={14} inline />
-                        </button>
-                    )}
-                </div>
-            </div>
-        </div>
+        <Link to={`/history/${record.id}`} className={`history-time-link ${tone || ''}`}>
+            {formatClock(record.recorded_at)}
+        </Link>
     );
 }
 
@@ -144,15 +177,10 @@ export default function History() {
     const [page, setPage] = useState(1);
     const [exporting, setExporting] = useState(false);
 
-    // Image Modal State
-    const [selectedImg, setSelectedImg] = useState({ src: '', caption: '', isOpen: false });
-
     const isAdmin = user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin';
 
     useEffect(() => {
-        if (isAdmin) {
-            fetchUsers();
-        }
+        if (isAdmin) fetchUsers();
         fetchHistory();
     }, []);
 
@@ -173,7 +201,6 @@ export default function History() {
             if (startDate) params.start_date = startDate;
             if (endDate) params.end_date = endDate;
             if (isAdmin && selectedUser) params.user_id = selectedUser;
-
             const data = await attendanceAPI.getHistory(params);
             setRecords(data || []);
         } catch (err) {
@@ -191,82 +218,34 @@ export default function History() {
         fetchHistory();
     }
 
-    function formatTime(dateString) {
-        return new Date(dateString).toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit'
+    const rows = useMemo(() => {
+        const built = buildRows(records);
+        built.sort((a, b) => {
+            const dateCmp = sortOrder === 'asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date);
+            if (dateCmp) return dateCmp;
+            return (a.name || '').localeCompare(b.name || '', 'id');
         });
-    }
+        return built;
+    }, [records, sortOrder]);
 
-    function formatDate(dateString) {
-        return new Date(dateString).toLocaleDateString('id-ID', {
-            weekday: 'short',
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric'
-        });
-    }
-
-    // Group records by date, then by user
-    const groupedRecords = Array.isArray(records) ? records.reduce((acc, record) => {
-        if (record && record.recorded_at) {
-            const date = new Date(record.recorded_at).toDateString();
-            if (!acc[date]) acc[date] = {};
-            
-            const userKey = record.user_id || 'unknown';
-            if (!acc[date][userKey]) {
-                acc[date][userKey] = {
-                    user_name: record.user_name,
-                    employee_id: record.employee_id,
-                    records: []
-                };
-            }
-            acc[date][userKey].records.push(record);
-        }
-        return acc;
-    }, {}) : {};
-
-    const historyEntries = Object.keys(groupedRecords)
-        .sort((a, b) => {
-            const dateA = new Date(a);
-            const dateB = new Date(b);
-            return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
-        })
-        .flatMap((date) => Object.values(groupedRecords[date]).map((userData) => ({ date, userData })));
-    const totalPages = Math.max(1, Math.ceil(historyEntries.length / HISTORY_PAGE_SIZE));
+    const stats = useMemo(() => summarize(rows), [rows]);
+    const totalPages = Math.max(1, Math.ceil(rows.length / HISTORY_PAGE_SIZE));
     const pageSafe = Math.min(Math.max(1, page), totalPages);
-    const pagedEntries = historyEntries.slice((pageSafe - 1) * HISTORY_PAGE_SIZE, pageSafe * HISTORY_PAGE_SIZE);
-    const pageStart = historyEntries.length === 0 ? 0 : (pageSafe - 1) * HISTORY_PAGE_SIZE + 1;
-    const pageEnd = Math.min(pageSafe * HISTORY_PAGE_SIZE, historyEntries.length);
-    const pagedDates = [];
-    const pagedByDate = new Map();
-    for (const entry of pagedEntries) {
-        if (!pagedByDate.has(entry.date)) {
-            pagedByDate.set(entry.date, []);
-            pagedDates.push(entry.date);
-        }
-        pagedByDate.get(entry.date).push(entry.userData);
-    }
+    const pagedRows = rows.slice((pageSafe - 1) * HISTORY_PAGE_SIZE, pageSafe * HISTORY_PAGE_SIZE);
+    const pageStart = rows.length === 0 ? 0 : (pageSafe - 1) * HISTORY_PAGE_SIZE + 1;
+    const pageEnd = Math.min(pageSafe * HISTORY_PAGE_SIZE, rows.length);
 
-    function getLeaveLabel(leaveType) {
-        switch (leaveType) {
-            case 'late': return 'Izin Terlambat';
-            case 'sick': return 'Izin Sakit';
-            case 'leave': return 'Cuti';
-            case 'change_off': return 'Tukar Libur';
-            default: return 'Izin';
-        }
-    }
-
-    function getLeaveBadgeClass(leaveType) {
-        switch (leaveType) {
-            case 'late': return 'badge-warning';
-            case 'sick': return 'badge-danger';
-            case 'leave': return 'badge-primary';
-            case 'change_off': return 'badge-secondary';
-            default: return 'badge-secondary';
-        }
-    }
+    const summaryItems = [
+        ['Tepat waktu', stats.onTime],
+        ['Terlambat', stats.late],
+        ['Pulang awal', stats.early],
+        ['Belum pulang', stats.noOut],
+        ['Tanpa masuk', stats.noIn],
+        ['Tidak valid', stats.invalid],
+        ['Libur', stats.dayOff],
+        ['Izin terlambat', stats.izinTerlambat],
+        ['Cuti', stats.cuti]
+    ];
 
     return (
         <div>
@@ -277,58 +256,35 @@ export default function History() {
                 </p>
             </div>
 
-            {/* Filter */}
             <div className="card mb-4">
                 <form onSubmit={handleFilter} style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
                     {isAdmin && (
                         <div className="form-group" style={{ marginBottom: 0, minWidth: '200px' }}>
                             <label className="form-label">Karyawan</label>
-                            <select
-                                className="form-input form-select"
-                                value={selectedUser}
-                                onChange={(e) => setSelectedUser(e.target.value)}
-                            >
+                            <select className="form-input form-select" value={selectedUser} onChange={(e) => setSelectedUser(e.target.value)}>
                                 <option value="all">Semua Karyawan</option>
-                                {users.map((u) => (
-                                    <option key={u.id} value={u.id}>
-                                        {u.name} ({u.employee_id})
-                                    </option>
+                                {users.map((item) => (
+                                    <option key={item.id} value={item.id}>{item.name} ({item.employee_id})</option>
                                 ))}
                             </select>
                         </div>
                     )}
                     <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label">Tanggal Mulai</label>
-                        <input
-                            type="date"
-                            className="form-input"
-                            value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                        />
+                        <input type="date" className="form-input" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label">Tanggal Akhir</label>
-                        <input
-                            type="date"
-                            className="form-input"
-                            value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                        />
+                        <input type="date" className="form-input" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label">Urutkan</label>
-                        <select
-                            className="form-input form-select"
-                            value={sortOrder}
-                            onChange={(e) => { setSortOrder(e.target.value); setPage(1); }}
-                        >
+                        <select className="form-input form-select" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value); setPage(1); }}>
                             <option value="desc">Terbaru</option>
                             <option value="asc">Terlama</option>
                         </select>
                     </div>
-                    <button type="submit" className="btn btn-primary">
-                        <Icon name="Search" size={16} inline /> Filter
-                    </button>
+                    <button type="submit" className="btn btn-primary"><Icon name="Search" size={16} inline /> Filter</button>
                     <button
                         type="button"
                         className="btn btn-outline"
@@ -344,47 +300,31 @@ export default function History() {
                     </button>
                     {isAdmin && (
                         <>
-                            <button
-                                type="button"
-                                className="btn btn-outline"
-                                disabled={exporting}
-                                onClick={async () => {
-                                    setExporting(true);
-                                    try {
-                                        const s = startDate || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
-                                        const e = endDate || new Date().toISOString().split('T')[0];
-                                        await reportsAPI.exportHistoryPDF(s, e, selectedUser);
-                                    } catch (err) {
-                                        console.error('Export PDF failed:', err);
-                                        alert('Gagal mengunduh PDF');
-                                    } finally {
-                                        setExporting(false);
-                                    }
-                                }}
-                                style={{ padding: '0.5rem 1rem' }}
-                            >
-                                {exporting ? 'Hourglass' : 'FileText'} PDF
+                            <button type="button" className="btn btn-outline" disabled={exporting} onClick={async () => {
+                                setExporting(true);
+                                try {
+                                    await reportsAPI.exportHistoryPDF(startDate || _firstDay, endDate || _lastDay, selectedUser);
+                                } catch (err) {
+                                    console.error('Export PDF failed:', err);
+                                    alert('Gagal mengunduh PDF');
+                                } finally {
+                                    setExporting(false);
+                                }
+                            }}>
+                                <Icon name="FileText" size={16} inline /> PDF
                             </button>
-                            <button
-                                type="button"
-                                className="btn btn-success"
-                                disabled={exporting}
-                                onClick={async () => {
-                                    setExporting(true);
-                                    try {
-                                        const s = startDate || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
-                                        const e = endDate || new Date().toISOString().split('T')[0];
-                                        await reportsAPI.exportHistoryExcel(s, e, selectedUser);
-                                    } catch (err) {
-                                        console.error('Export Excel failed:', err);
-                                        alert('Gagal mengunduh Excel');
-                                    } finally {
-                                        setExporting(false);
-                                    }
-                                }}
-                                style={{ padding: '0.5rem 1rem' }}
-                            >
-                                {exporting ? 'Hourglass' : 'BarChart3'} Excel
+                            <button type="button" className="btn btn-success" disabled={exporting} onClick={async () => {
+                                setExporting(true);
+                                try {
+                                    await reportsAPI.exportHistoryExcel(startDate || _firstDay, endDate || _lastDay, selectedUser);
+                                } catch (err) {
+                                    console.error('Export Excel failed:', err);
+                                    alert('Gagal mengunduh Excel');
+                                } finally {
+                                    setExporting(false);
+                                }
+                            }}>
+                                <Icon name="BarChart3" size={16} inline /> Excel
                             </button>
                         </>
                     )}
@@ -402,7 +342,7 @@ export default function History() {
                 <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
                     <div className="loading-spinner" style={{ margin: '0 auto' }} />
                 </div>
-            ) : records.length === 0 ? (
+            ) : rows.length === 0 ? (
                 <div className="card">
                     <div className="empty-state">
                         <div className="empty-state-icon"><Icon name="ClipboardList" size={16} inline /></div>
@@ -411,194 +351,99 @@ export default function History() {
                 </div>
             ) : (
                 <>
-                {pagedDates.map((date) => {
-                        const dayUsers = pagedByDate.get(date);
-                        return (
-                            <div key={date} className="card mb-3 history-day-card">
-                                <div className="card-header">
-                                    <h3 className="card-title" style={{ fontSize: '1rem' }}>
-                                        {formatDate(new Date(date))}
-                                    </h3>
-                                </div>
-
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                                    {Object.values(dayUsers).map((userData, idx) => (
-                                        <div key={idx} style={{ 
-                                            padding: '1rem', 
-                                            background: 'rgba(0,0,0,0.02)', 
-                                            borderRadius: 'var(--radius-md)', 
-                                            border: '1px solid rgba(0,0,0,0.05)' 
-                                        }}>
-                                            {isAdmin && userData.user_name && (
-                                                <div style={{ fontWeight: 600, marginBottom: '0.75rem', fontSize: '1.05rem', color: 'var(--gray-800)' }}>
-                                                    {userData.user_name}
-                                                    <span style={{ color: 'var(--gray-500)', fontWeight: 400, marginLeft: '0.5rem', fontSize: '0.9rem' }}>
-                                                        ({userData.employee_id})
-                                                    </span>
-                                                </div>
-                                            )}
-                                            <div className="history-record-grid">
-                                                {(() => {
-                                                    const { specials, pairs } = pairCheckInOut(userData.records);
-                                                    return (
-                                                        <>
-                                                            {specials.map((record) => (
-                                                                record.type === 'off_day' ? (
-                                                                    <div
-                                                                        key={record.id}
-                                                                        className="history-record-item"
-                                                                        style={{
-                                                                            display: 'flex',
-                                                                            gap: '1rem',
-                                                                            alignItems: 'center',
-                                                                            padding: '1rem',
-                                                                            background: 'rgba(99, 102, 241, 0.1)',
-                                                                            borderRadius: 'var(--radius-lg)',
-                                                                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                                                                            gridColumn: '1 / -1'
-                                                                        }}
-                                                                    >
-                                                                        <div style={{
-                                                                            width: 50, height: 50,
-                                                                            borderRadius: 'var(--radius)',
-                                                                            background: 'rgba(99, 102, 241, 0.2)',
-                                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                                            fontSize: '1.5rem', flexShrink: 0
-                                                                        }}>
-                                                                            <Icon name="Palmtree" size={16} inline />
-                                                                        </div>
-                                                                        <div style={{ flex: 1 }}>
-                                                                            <div style={{ fontWeight: 600, color: 'var(--primary-300)' }}>Hari Libur</div>
-                                                                        </div>
-                                                                        <span className="badge badge-primary" style={{ fontSize: '0.9rem', padding: '0.4rem 0.8rem' }}>
-                                                                            OFF
-                                                                        </span>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div
-                                                                        key={record.id}
-                                                                        className="history-record-item"
-                                                                        style={{
-                                                                            display: 'flex',
-                                                                            gap: '1rem',
-                                                                            alignItems: 'center',
-                                                                            padding: '1rem',
-                                                                            background: 'rgba(16, 185, 129, 0.08)',
-                                                                            borderRadius: 'var(--radius-lg)',
-                                                                            border: '1px solid rgba(16, 185, 129, 0.25)',
-                                                                            gridColumn: '1 / -1'
-                                                                        }}
-                                                                    >
-                                                                        <div style={{
-                                                                            width: 50, height: 50,
-                                                                            borderRadius: 'var(--radius)',
-                                                                            background: 'rgba(16, 185, 129, 0.18)',
-                                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                                            fontSize: '1.5rem', flexShrink: 0
-                                                                        }}>
-                                                                            <Icon name="FileText" size={16} inline />
-                                                                        </div>
-                                                                        <div style={{ flex: 1 }}>
-                                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                                                <span className={`badge ${getLeaveBadgeClass(record.leave_type)}`}>
-                                                                                    {getLeaveLabel(record.leave_type)}
-                                                                                </span>
-                                                                            </div>
-                                                                            {record.notes && (
-                                                                                <div style={{ fontSize: '0.85rem', color: 'var(--gray-300)', marginTop: '0.35rem' }}>
-                                                                                    <Icon name="MessageSquare" size={16} inline /> {record.notes}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                        <span className={`badge ${getLeaveBadgeClass(record.leave_type)}`} style={{ fontSize: '0.9rem', padding: '0.4rem 0.8rem' }}>
-                                                                            IZIN
-                                                                        </span>
-                                                                    </div>
-                                                                )
-                                                            ))}
-                                                            {pairs.map((pair, pairIdx) => (
-                                                                <div key={`${userData.employee_id || 'user'}-io-${pairIdx}`} className="history-io-pair">
-                                                                    <AttendanceSlot
-                                                                        record={pair.checkIn}
-                                                                        emptyLabel="Belum absen masuk"
-                                                                        fallbackName={userData.user_name || user?.name}
-                                                                        fallbackPhoto={user?.photo}
-                                                                        isAdmin={isAdmin}
-                                                                        onOpen={setSelectedImg}
-                                                                        onDelete={handleDelete}
-                                                                        formatTime={formatTime}
-                                                                        formatDate={formatDate}
-                                                                    />
-                                                                    <AttendanceSlot
-                                                                        record={pair.checkOut}
-                                                                        emptyLabel="Belum absen pulang"
-                                                                        fallbackName={userData.user_name || user?.name}
-                                                                        fallbackPhoto={user?.photo}
-                                                                        isAdmin={isAdmin}
-                                                                        onOpen={setSelectedImg}
-                                                                        onDelete={handleDelete}
-                                                                        formatTime={formatTime}
-                                                                        formatDate={formatDate}
-                                                                    />
-                                                                </div>
-                                                            ))}
-                                                        </>
-                                                    );
-                                                })()}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
+                    <div className="history-summary">
+                        {summaryItems.map(([label, value]) => (
+                            <div key={label} className="history-summary-item">
+                                <strong>{value}</strong>
+                                <span>{label}</span>
                             </div>
-                        );
-                    })}
-                {historyEntries.length > HISTORY_PAGE_SIZE && (
-                    <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>
-                            Menampilkan {pageStart}–{pageEnd} dari {historyEntries.length} riwayat
-                        </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <button type="button" className="btn btn-outline" title="Halaman awal" aria-label="Halaman awal" disabled={pageSafe <= 1} onClick={() => setPage(1)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
-                                <Icon name="ChevronsLeft" size={16} />
-                            </button>
-                            <button type="button" className="btn btn-outline" title="Halaman sebelumnya" aria-label="Halaman sebelumnya" disabled={pageSafe <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
-                                <Icon name="ChevronLeft" size={16} />
-                            </button>
-                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--gray-800)', padding: '0 0.35rem', whiteSpace: 'nowrap' }}>
-                                {pageSafe} / {totalPages}
-                            </span>
-                            <button type="button" className="btn btn-outline" title="Halaman berikutnya" aria-label="Halaman berikutnya" disabled={pageSafe >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
-                                <Icon name="ChevronRight" size={16} />
-                            </button>
-                            <button type="button" className="btn btn-outline" title="Halaman akhir" aria-label="Halaman akhir" disabled={pageSafe >= totalPages} onClick={() => setPage(totalPages)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
-                                <Icon name="ChevronsRight" size={16} />
-                            </button>
+                        ))}
+                    </div>
+
+                    <div className="card history-table-card">
+                        <p className="history-table-hint">Klik jam absen untuk membuka foto dan koordinat.</p>
+                        <div className="history-table-scroll">
+                            <table className="history-table">
+                                <thead>
+                                    <tr>
+                                        <th>Nama karyawan</th>
+                                        <th>Tanggal</th>
+                                        <th>Shift</th>
+                                        <th>Jadwal masuk</th>
+                                        <th>Jadwal pulang</th>
+                                        <th>Absen masuk</th>
+                                        <th>Absen pulang</th>
+                                        <th>Kode</th>
+                                        <th>Kode izin</th>
+                                        <th>Istirahat mulai</th>
+                                        <th>Istirahat selesai</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {pagedRows.map((row) => {
+                                        const timeOff = row.leave ? leaveLabel(row.leave.leave_type) : '-';
+                                        const code = row.off && !row.checkIn
+                                            ? 'Libur'
+                                            : (row.checkIn ? 'H' : (row.leave ? timeOff : '-'));
+                                        const inTone = !row.checkIn ? '' : (row.checkIn.is_valid === false ? 'invalid' : (row.late ? 'late' : 'on-time'));
+                                        const outTone = !row.checkOut ? '' : (row.checkOut.is_valid === false ? 'invalid' : (row.early ? 'early' : ''));
+                                        return (
+                                            <tr key={`${row.key}-${row.pair}`}>
+                                                <td>
+                                                    <div className="history-person">
+                                                        <span className="history-person-avatar">{(row.name || '?').charAt(0)}</span>
+                                                        <span>
+                                                            <strong>{row.name || '-'}</strong>
+                                                            <small>
+                                                                {[row.employee_id, row.position || row.department].filter(Boolean).join(' | ')}
+                                                            </small>
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td>{formatDay(row.date)}</td>
+                                                <td>{row.shift_name || '-'}</td>
+                                                <td>{row.schedule_in || '-'}</td>
+                                                <td>{row.schedule_out || '-'}</td>
+                                                <td><TimeLink record={row.checkIn} tone={inTone} /></td>
+                                                <td><TimeLink record={row.checkOut} tone={outTone} /></td>
+                                                <td><span className={`history-code ${code === 'H' ? 'is-present' : ''} ${row.leave ? 'is-leave' : ''}`}>{code}</span></td>
+                                                <td className={row.leave ? 'history-leave-label' : ''}>{timeOff}</td>
+                                                <td>{row.schedule_break_start || '-'}</td>
+                                                <td>{row.schedule_break_end || '-'}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
-                )}
+
+                    {rows.length > HISTORY_PAGE_SIZE && (
+                        <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>
+                                Menampilkan {pageStart}–{pageEnd} dari {rows.length} riwayat
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <button type="button" className="btn btn-outline" disabled={pageSafe <= 1} onClick={() => setPage(1)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                    <Icon name="ChevronsLeft" size={16} />
+                                </button>
+                                <button type="button" className="btn btn-outline" disabled={pageSafe <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                    <Icon name="ChevronLeft" size={16} />
+                                </button>
+                                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--gray-800)', padding: '0 0.35rem' }}>
+                                    {pageSafe} / {totalPages}
+                                </span>
+                                <button type="button" className="btn btn-outline" disabled={pageSafe >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                    <Icon name="ChevronRight" size={16} />
+                                </button>
+                                <button type="button" className="btn btn-outline" disabled={pageSafe >= totalPages} onClick={() => setPage(totalPages)} style={{ padding: '0.4rem 0.65rem', minWidth: 40 }}>
+                                    <Icon name="ChevronsRight" size={16} />
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </>
             )}
-
-            <ImageModal
-                isOpen={selectedImg.isOpen}
-                onClose={() => setSelectedImg({ ...selectedImg, isOpen: false })}
-                imgSrc={selectedImg.src}
-                caption={selectedImg.caption}
-            />
         </div>
     );
-
-    async function handleDelete(id) {
-        if (!window.confirm('Apakah Anda yakin ingin menghapus data absensi ini? Foto dan data tidak bisa dikembalikan.')) {
-            return;
-        }
-
-        try {
-            await attendanceAPI.delete(id);
-            setRecords(prev => prev.filter(r => r.id !== id));
-        } catch (err) {
-            console.error('Failed to delete attendance:', err);
-            alert(err.message || 'Gagal menghapus data absensi');
-        }
-    }
 }

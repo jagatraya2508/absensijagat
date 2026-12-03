@@ -241,6 +241,8 @@ export const attendanceAPI = {
         return request(`/attendance/history?${query}`);
     },
 
+    getById: (id) => request(`/attendance/${id}`),
+
     delete: (id) => request(`/attendance/${id}`, { method: 'DELETE' }),
 };
 
