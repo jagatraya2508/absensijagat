@@ -5,6 +5,7 @@ import { useSettings } from '../context/SettingsContext';
 import { attendanceAPI, announcementsAPI, scheduleAPI } from '../utils/api';
 import ImageModal from '../components/ImageModal';
 import Icon from '../components/Icon';
+import WorkforceInsights from '../components/WorkforceInsights';
 
 function toLocalDate(value) {
     const date = new Date(value);
@@ -158,6 +159,7 @@ export default function Dashboard() {
                 <p className="page-subtitle" style={{ color: 'var(--gray-600)' }}>{today}</p>
             </div>
 
+            {hasPermission('admin.employees') && <WorkforceInsights />}
 
             {/* Status Absensi Hari Ini */}
             <div className="grid grid-2 mb-4">

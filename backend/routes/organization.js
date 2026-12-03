@@ -39,6 +39,7 @@ router.get('/', authenticateToken, canManageOrg, async (req, res) => {
                    NULLIF(TRIM(u.photo), '') AS photo,
                    att.photo_path AS attendance_photo,
                    ed.department, ed.position, ed.supervisor_id,
+                   COALESCE(ed.org_excluded, FALSE) AS org_excluded,
                    supervisor.name as supervisor_name,
                    supervisor.employee_id as supervisor_employee_id
             FROM users u
@@ -57,17 +58,34 @@ router.get('/', authenticateToken, canManageOrg, async (req, res) => {
             ORDER BY u.name ASC
         `);
 
-        const members = result.rows;
+        const members = result.rows.map((row) => ({
+            ...row,
+            org_excluded: row.org_excluded === true
+        }));
         const byId = new Map(members.map((m) => [m.id, { ...m, children: [] }]));
         const roots = [];
         const unassigned = [];
 
+        const visibleSupervisorId = (member) => {
+            let current = member.supervisor_id;
+            const seen = new Set([member.id]);
+            while (current && byId.has(current) && !seen.has(current)) {
+                seen.add(current);
+                const supervisor = byId.get(current);
+                if (!supervisor.org_excluded) return supervisor.id;
+                current = supervisor.supervisor_id;
+            }
+            return null;
+        };
+
         for (const member of byId.values()) {
-            if (member.supervisor_id && byId.has(member.supervisor_id) && member.supervisor_id !== member.id) {
-                byId.get(member.supervisor_id).children.push(member);
+            if (member.org_excluded) continue;
+            const supervisorId = visibleSupervisorId(member);
+            if (supervisorId && supervisorId !== member.id) {
+                byId.get(supervisorId).children.push(member);
             } else {
                 roots.push(member);
-                if (!member.supervisor_id) unassigned.push(member);
+                unassigned.push(member);
             }
         }
 
@@ -82,9 +100,10 @@ router.get('/', authenticateToken, canManageOrg, async (req, res) => {
             tree: roots,
             unassigned,
             stats: {
-                total: members.length,
+                total: members.filter((m) => !m.org_excluded).length,
                 unassigned: unassigned.length,
-                with_supervisor: members.filter((m) => !!m.supervisor_id).length
+                with_supervisor: members.filter((m) => !m.org_excluded).length - unassigned.length,
+                excluded: members.filter((m) => m.org_excluded).length
             }
         });
     } catch (error) {
@@ -98,7 +117,8 @@ router.get('/members', authenticateToken, canManageOrg, async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT u.id, u.employee_id, u.name, u.role,
-                   ed.department, ed.position, ed.supervisor_id
+                   ed.department, ed.position, ed.supervisor_id,
+                   COALESCE(ed.org_excluded, FALSE) AS org_excluded
             FROM users u
             LEFT JOIN employee_details ed ON ed.user_id = u.id
             ORDER BY u.name ASC
@@ -106,6 +126,42 @@ router.get('/members', authenticateToken, canManageOrg, async (req, res) => {
         res.json(result.rows);
     } catch (error) {
         console.error('Get org members error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+// Hide or show a user on the organization chart
+router.put('/:userId/exclusion', authenticateToken, canManageOrg, async (req, res) => {
+    try {
+        const userId = parseInt(req.params.userId, 10);
+        const excluded = req.body.excluded === true || req.body.excluded === 'true';
+
+        if (!userId) {
+            return res.status(400).json({ error: 'User tidak valid' });
+        }
+
+        const userCheck = await pool.query('SELECT id FROM users WHERE id = $1', [userId]);
+        if (userCheck.rows.length === 0) {
+            return res.status(404).json({ error: 'Karyawan tidak ditemukan' });
+        }
+
+        await pool.query(
+            `INSERT INTO employee_details (user_id, org_excluded, updated_at)
+             VALUES ($1, $2, CURRENT_TIMESTAMP)
+             ON CONFLICT (user_id) DO UPDATE SET
+                org_excluded = EXCLUDED.org_excluded,
+                updated_at = CURRENT_TIMESTAMP`,
+            [userId, excluded]
+        );
+
+        res.json({
+            message: excluded
+                ? 'User dikeluarkan dari struktur organisasi'
+                : 'User dimasukkan kembali ke struktur organisasi',
+            data: { id: userId, org_excluded: excluded }
+        });
+    } catch (error) {
+        console.error('Update org exclusion error:', error);
         res.status(500).json({ error: 'Terjadi kesalahan server' });
     }
 });

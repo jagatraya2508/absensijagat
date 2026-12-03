@@ -850,6 +850,28 @@ router.post('/statutory-deductions', authenticateToken, hasPermission('admin.emp
 });
 
 // Get single employee detail
+router.get('/insights', authenticateToken, hasPermission('admin.employees'), async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT
+                NULLIF(TRIM(ed.department), '') AS department,
+                NULLIF(TRIM(ed.position), '') AS position,
+                NULLIF(TRIM(ed.employment_status), '') AS employment_status,
+                NULLIF(TRIM(ed.gender), '') AS gender,
+                ed.join_date
+            FROM users u
+            LEFT JOIN employee_details ed ON u.id = ed.user_id
+            WHERE LOWER(COALESCE(u.role, '')) NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              AND COALESCE(u.is_active, true) = true
+            ORDER BY u.name ASC
+        `);
+        res.json(result.rows);
+    } catch (error) {
+        console.error('Get employee insights error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server: ' + error.message });
+    }
+});
+
 router.get('/:id', authenticateToken, hasPermission('admin.employees'), async (req, res) => {
     try {
         const { id } = req.params;

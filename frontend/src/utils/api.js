@@ -711,6 +711,7 @@ export const offDaysAPI = {
 // Employees API (HR Detail)
 export const employeesAPI = {
     getAll: () => request('/employees'),
+    getInsights: () => request('/employees/insights'),
     getById: (id) => request(`/employees/${id}`),
     update: (id, data) => request(`/employees/${id}`, {
         method: 'PUT',
@@ -773,6 +774,10 @@ export const organizationAPI = {
     setSupervisor: (userId, supervisorId) => request(`/organization/${userId}/supervisor`, {
         method: 'PUT',
         body: JSON.stringify({ supervisor_id: supervisorId || null }),
+    }),
+    setExcluded: (userId, excluded) => request(`/organization/${userId}/exclusion`, {
+        method: 'PUT',
+        body: JSON.stringify({ excluded: !!excluded }),
     }),
 };
 

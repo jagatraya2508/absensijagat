@@ -2,6 +2,7 @@ const LEAVE_TYPES = ['late', 'sick', 'leave', 'change_off', 'permission'];
 
 async function ensureOrgApprovalSchema(pool) {
     await pool.query(`ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS supervisor_id INTEGER REFERENCES users(id) ON DELETE SET NULL`);
+    await pool.query(`ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS org_excluded BOOLEAN NOT NULL DEFAULT FALSE`);
     await pool.query(`ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS current_step INTEGER DEFAULT 1`);
     await pool.query(`ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS total_steps INTEGER DEFAULT 1`);
     await pool.query(`

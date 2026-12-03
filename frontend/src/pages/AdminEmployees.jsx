@@ -1757,7 +1757,7 @@ export default function AdminEmployees() {
                                             <label className="form-label">Atasan Langsung</label>
                                             <select className="form-input form-select" value={formData.supervisor_id || ''} onChange={e => updateField('supervisor_id', e.target.value ? Number(e.target.value) : '')}>
                                                 <option value="">— Tidak ada atasan —</option>
-                                                {orgMembers.filter(m => m.id !== selectedEmployee?.id).map(m => (
+                                                {orgMembers.filter(m => m.id !== selectedEmployee?.id && (!m.org_excluded || Number(m.id) === Number(formData.supervisor_id))).map(m => (
                                                     <option key={m.id} value={m.id}>
                                                         {m.name}{m.position ? ` (${m.position})` : ''}
                                                     </option>
