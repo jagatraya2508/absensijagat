@@ -583,6 +583,11 @@ export const settingsAPI = {
         method: 'POST',
         body: formData, // FormData for file upload
     }),
+    removeLogo: (type) => request(`/settings/logo/${type}`, { method: 'DELETE' }),
+    updateLoginBrand: (data) => request('/settings/login-brand', {
+        method: 'PUT',
+        body: JSON.stringify(data),
+    }),
     getBpjs: () => request('/settings/bpjs'),
     updateTheme: (colors) => request('/settings/theme', {
         method: 'PUT',

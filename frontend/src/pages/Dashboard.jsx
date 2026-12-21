@@ -155,8 +155,8 @@ export default function Dashboard() {
     return (
         <div>
             <div className="page-header">
-                <h1 className="page-title" style={{ color: 'var(--theme-primary)' }}>Selamat Datang, {user?.name?.split(' ')[0]}! <Icon name="Hand" size={16} inline /></h1>
-                <p className="page-subtitle" style={{ color: 'var(--gray-600)' }}>{today}</p>
+                <h1 className="page-title">Selamat datang, {user?.name?.split(' ')[0]}</h1>
+                <p className="page-subtitle">{today}</p>
             </div>
 
             {hasPermission('admin.employees') && <WorkforceInsights />}

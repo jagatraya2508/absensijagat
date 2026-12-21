@@ -70,9 +70,9 @@ router.post('/logo', authenticateToken, isAdmin, upload.single('logo'), async (r
             return res.status(400).json({ error: 'Tidak ada file yang diunggah' });
         }
         
-        const logoType = req.body.type || 'app_logo'; // app_logo, login_logo, favicon_logo
+        const logoType = req.body.type || 'app_logo'; // app_logo, login_logo, favicon_logo, login_center_logo
         // Validate logoType
-        const allowedTypes = ['app_logo', 'login_logo', 'favicon_logo'];
+        const allowedTypes = ['app_logo', 'login_logo', 'favicon_logo', 'login_center_logo'];
         if (!allowedTypes.includes(logoType)) {
              return res.status(400).json({ error: 'Tipe logo tidak valid' });
         }
@@ -100,7 +100,7 @@ router.post('/logo', authenticateToken, isAdmin, upload.single('logo'), async (r
 // Update theme colors (Admin only)
 router.put('/theme', authenticateToken, isAdmin, async (req, res) => {
     try {
-        const { primary_color, bg_color, card_bg_color, btn_bg_color } = req.body;
+        const { primary_color, bg_color, card_bg_color, btn_bg_color, sidebar_color, header_color } = req.body;
 
         if (!primary_color || !bg_color) {
             return res.status(400).json({ error: 'primary_color dan bg_color wajib diisi' });
@@ -108,7 +108,8 @@ router.put('/theme', authenticateToken, isAdmin, async (req, res) => {
 
         // Validate hex color format
         const hexRegex = /^#[0-9A-Fa-f]{6}$/;
-        if (!hexRegex.test(primary_color) || !hexRegex.test(bg_color) || (card_bg_color && !hexRegex.test(card_bg_color)) || (btn_bg_color && !hexRegex.test(btn_bg_color))) {
+        const optionalColors = [card_bg_color, btn_bg_color, sidebar_color, header_color];
+        if (!hexRegex.test(primary_color) || !hexRegex.test(bg_color) || optionalColors.some((color) => color && !hexRegex.test(color))) {
             return res.status(400).json({ error: 'Format warna harus hex (contoh: #6D0000)' });
         }
 
@@ -144,12 +145,30 @@ router.put('/theme', authenticateToken, isAdmin, async (req, res) => {
             );
         }
 
+        if (sidebar_color) {
+            await pool.query(
+                `INSERT INTO settings (key, value) VALUES ('theme_sidebar_color', $1)
+                 ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+                [sidebar_color]
+            );
+        }
+
+        if (header_color) {
+            await pool.query(
+                `INSERT INTO settings (key, value) VALUES ('theme_header_color', $1)
+                 ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+                [header_color]
+            );
+        }
+
         res.json({
             message: 'Tema berhasil diperbarui',
             theme_primary_color: primary_color,
             theme_bg_color: bg_color,
             theme_card_bg_color: card_bg_color,
-            theme_btn_bg_color: btn_bg_color
+            theme_btn_bg_color: btn_bg_color,
+            theme_sidebar_color: sidebar_color,
+            theme_header_color: header_color
         });
     } catch (error) {
         console.error('Update theme error:', error);
@@ -339,19 +358,69 @@ router.put('/company-name', authenticateToken, isAdmin, async (req, res) => {
     try {
         const { company_name } = req.body;
 
-        if (!company_name || !company_name.trim()) {
+        const name = String(company_name || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!name) {
             return res.status(400).json({ error: 'Nama perusahaan wajib diisi' });
         }
 
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ('company_name', $1)
              ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
-            [company_name.trim()]
+            [name]
         );
 
-        res.json({ message: 'Nama perusahaan berhasil diperbarui', company_name: company_name.trim() });
+        res.json({ message: 'Nama perusahaan berhasil diperbarui', company_name: name });
     } catch (error) {
         console.error('Update company name error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+const LOGIN_BRAND_LIMITS = {
+    login_brand_kicker: 80,
+    login_brand_title: 120,
+    login_brand_copy: 240,
+};
+
+// Update login panel copy (Admin only)
+router.put('/login-brand', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        const saved = {};
+        for (const [key, max] of Object.entries(LOGIN_BRAND_LIMITS)) {
+            const value = String(req.body[key] ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+            await pool.query(
+                `INSERT INTO settings (key, value) VALUES ($1, $2)
+                 ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = CURRENT_TIMESTAMP`,
+                [key, value]
+            );
+            saved[key] = value;
+        }
+
+        res.json({ message: 'Teks panel login berhasil diperbarui', ...saved });
+    } catch (error) {
+        console.error('Update login brand error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+// Remove an uploaded logo (Admin only). App and favicon logos stay required.
+router.delete('/logo/:type', authenticateToken, isAdmin, async (req, res) => {
+    try {
+        const allowedTypes = ['login_center_logo', 'login_logo'];
+        const logoType = req.params.type;
+        if (!allowedTypes.includes(logoType)) {
+            return res.status(400).json({ error: 'Tipe logo tidak valid' });
+        }
+
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ($1, '')
+             ON CONFLICT (key) DO UPDATE SET value = '', updated_at = CURRENT_TIMESTAMP`,
+            [logoType]
+        );
+
+        res.json({ message: 'Logo berhasil dihapus', type: logoType });
+    } catch (error) {
+        console.error('Remove logo error:', error);
         res.status(500).json({ error: 'Terjadi kesalahan server' });
     }
 });

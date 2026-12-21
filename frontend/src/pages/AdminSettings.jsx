@@ -10,19 +10,23 @@ import { settingsAPI } from '../utils/api';
 import { AVAILABLE_EMPLOYEE_COLUMNS, DEFAULT_VISIBLE_COLUMNS, STORAGE_KEY_EMPLOYEE_COLUMNS, getInitialVisibleColumns } from '../utils/employeeColumns';
 
 const THEME_PRESETS = [
-    { name: 'Merah Marun', icon: 'Circle', primary: '#6D0000', bg: '#fff8f8', card_bg: '#ffffff', btn_bg: '#ef4444' },
-    { name: 'Biru Navy', icon: 'Circle', primary: '#0A1929', bg: '#f0f4ff', card_bg: '#ffffff', btn_bg: '#3b82f6' },
-    { name: 'Hijau Emerald', icon: 'Circle', primary: '#064E3B', bg: '#f0fdf4', card_bg: '#ffffff', btn_bg: '#10b981' },
-    { name: 'Ungu Royal', icon: 'Circle', primary: '#4C1D95', bg: '#faf5ff', card_bg: '#ffffff', btn_bg: '#8b5cf6' },
-    { name: 'Slate Dark', icon: 'Circle', primary: '#1E293B', bg: '#f8fafc', card_bg: '#ffffff', btn_bg: '#64748b' },
-    { name: 'Amber Gold', icon: 'Circle', primary: '#78350F', bg: '#fffbeb', card_bg: '#ffffff', btn_bg: '#f59e0b' },
+    { name: 'Merah Marun', icon: 'Circle', primary: '#6D0000', bg: '#fff8f8', card_bg: '#ffffff', btn_bg: '#ef4444', sidebar: '#6D0000', header: '#ffffff' },
+    { name: 'Biru Navy', icon: 'Circle', primary: '#0A1929', bg: '#f0f4ff', card_bg: '#ffffff', btn_bg: '#3b82f6', sidebar: '#0A1929', header: '#ffffff' },
+    { name: 'Hijau Emerald', icon: 'Circle', primary: '#064E3B', bg: '#f0fdf4', card_bg: '#ffffff', btn_bg: '#10b981', sidebar: '#064E3B', header: '#ffffff' },
+    { name: 'Ungu Royal', icon: 'Circle', primary: '#4C1D95', bg: '#faf5ff', card_bg: '#ffffff', btn_bg: '#8b5cf6', sidebar: '#4C1D95', header: '#ffffff' },
+    { name: 'Slate Dark', icon: 'Circle', primary: '#1E293B', bg: '#f8fafc', card_bg: '#ffffff', btn_bg: '#64748b', sidebar: '#1E293B', header: '#ffffff' },
+    { name: 'Amber Gold', icon: 'Circle', primary: '#78350F', bg: '#fffbeb', card_bg: '#ffffff', btn_bg: '#f59e0b', sidebar: '#78350F', header: '#ffffff' },
 ];
 
-function LogoUploader({ title, type, currentLogoUrl, updateLogoFn }) {
+function LogoUploader({ title, type, currentLogoUrl, updateLogoFn, onRemove, hint }) {
     const [file, setFile] = useState(null);
-    const [previewUrl, setPreviewUrl] = useState(currentLogoUrl || '/logo.png');
+    const [previewUrl, setPreviewUrl] = useState(currentLogoUrl || '');
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState({ type: '', text: '' });
+
+    useEffect(() => {
+        if (!file) setPreviewUrl(currentLogoUrl || '');
+    }, [currentLogoUrl, file]);
 
     const handleFileChange = (e) => {
         const f = e.target.files[0];
@@ -93,13 +97,14 @@ function LogoUploader({ title, type, currentLogoUrl, updateLogoFn }) {
                                 disabled={loading}
                             />
                             <p style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.5rem' }}>
-                                Ukuran maksimal: 2MB. {type === 'favicon_logo' ? 'Disarankan 1:1 (persegi).' : 'Disarankan aspek rasio 1:1 atau horizontal.'}
+                                Ukuran maksimal: 2MB. {hint || (type === 'favicon_logo' ? 'Disarankan 1:1 (persegi).' : 'Disarankan aspek rasio 1:1 atau horizontal.')}
                             </p>
                         </div>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
                         <button
                             type="submit"
                             className="btn btn-primary"
-                            style={{ width: '100%', marginTop: '0.5rem' }}
+                            style={{ flex: 1, marginTop: '0.5rem' }}
                             disabled={loading || !file}
                         >
                             {loading ? (
@@ -111,6 +116,31 @@ function LogoUploader({ title, type, currentLogoUrl, updateLogoFn }) {
                                 `Simpan ${title}`
                             )}
                         </button>
+                        {onRemove && currentLogoUrl && (
+                            <button
+                                type="button"
+                                className="btn btn-outline"
+                                style={{ marginTop: '0.5rem' }}
+                                disabled={loading}
+                                onClick={async () => {
+                                    setLoading(true);
+                                    setMessage({ type: '', text: '' });
+                                    try {
+                                        await onRemove();
+                                        setFile(null);
+                                        setPreviewUrl('');
+                                        setMessage({ type: 'success', text: `${title} dihapus` });
+                                    } catch (error) {
+                                        setMessage({ type: 'danger', text: error.message || 'Gagal menghapus logo' });
+                                    } finally {
+                                        setLoading(false);
+                                    }
+                                }}
+                            >
+                                Hapus
+                            </button>
+                        )}
+                        </div>
                     </div>
                     <div style={{ width: '160px', textAlign: 'center' }}>
                         <p style={{ fontSize: '0.75rem', color: 'var(--gray-400)', marginBottom: '0.5rem' }}>Preview</p>
@@ -124,11 +154,16 @@ function LogoUploader({ title, type, currentLogoUrl, updateLogoFn }) {
                             justifyContent: 'center',
                             minHeight: '120px'
                         }}>
-                            <img
-                                src={previewUrl}
-                                alt={`Preview ${title}`}
-                                style={{ maxHeight: '80px', maxWidth: '100%', objectFit: 'contain' }}
-                            />
+                            {previewUrl ? (
+                                <img
+                                    src={previewUrl}
+                                    alt={`Preview ${title}`}
+                                    style={{ maxHeight: '80px', maxWidth: '100%', objectFit: 'contain' }}
+                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                />
+                            ) : (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--gray-400)' }}>Belum ada logo</span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -210,18 +245,27 @@ export default function AdminSettings() {
 
     const { logout, hasPermission } = useAuth();
     const canEditPayslipLayout = hasPermission('admin.payslip_layout');
-    const { settings, fetchSettings, updateLogo, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME } = useSettings();
+    const { settings, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME } = useSettings();
 
     // Company Name state
     const [editCompanyName, setEditCompanyName] = useState(companyName || 'Absensi');
     const [companyLoading, setCompanyLoading] = useState(false);
     const [companyMessage, setCompanyMessage] = useState({ type: '', text: '' });
+    const [loginBrand, setLoginBrand] = useState({
+        kicker: 'Sistem kehadiran',
+        title: 'Absensi',
+        copy: 'Absensi, cuti, lembur, dan jadwal kerja dalam satu tempat.'
+    });
+    const [loginBrandLoading, setLoginBrandLoading] = useState(false);
+    const [loginBrandMessage, setLoginBrandMessage] = useState({ type: '', text: '' });
 
     // Theme state
     const [selectedPrimary, setSelectedPrimary] = useState(themeColors.primary);
     const [selectedBg, setSelectedBg] = useState(themeColors.bg);
     const [selectedCardBg, setSelectedCardBg] = useState(themeColors.card_bg || '#ffffff');
     const [selectedBtnBg, setSelectedBtnBg] = useState(themeColors.btn_bg || '#ef4444');
+    const [selectedSidebar, setSelectedSidebar] = useState(themeColors.sidebar || themeColors.primary);
+    const [selectedHeader, setSelectedHeader] = useState(themeColors.header || '#ffffff');
     const [themeLoading, setThemeLoading] = useState(false);
     const [themeMessage, setThemeMessage] = useState({ type: '', text: '' });
     const [activePreset, setActivePreset] = useState(null);
@@ -425,9 +469,13 @@ export default function AdminSettings() {
         setSelectedBg(themeColors.bg);
         setSelectedCardBg(themeColors.card_bg || '#ffffff');
         setSelectedBtnBg(themeColors.btn_bg || '#ef4444');
+        setSelectedSidebar(themeColors.sidebar || themeColors.primary);
+        setSelectedHeader(themeColors.header || '#ffffff');
         // find active preset
+        const sidebarColor = themeColors.sidebar || themeColors.primary;
+        const headerColor = themeColors.header || '#ffffff';
         const match = THEME_PRESETS.findIndex(
-            p => p.primary.toLowerCase() === themeColors.primary.toLowerCase() && p.bg.toLowerCase() === themeColors.bg.toLowerCase() && p.card_bg.toLowerCase() === (themeColors.card_bg || '#ffffff').toLowerCase() && p.btn_bg.toLowerCase() === (themeColors.btn_bg || '#ef4444').toLowerCase()
+            p => p.primary.toLowerCase() === themeColors.primary.toLowerCase() && p.bg.toLowerCase() === themeColors.bg.toLowerCase() && p.card_bg.toLowerCase() === (themeColors.card_bg || '#ffffff').toLowerCase() && p.btn_bg.toLowerCase() === (themeColors.btn_bg || '#ef4444').toLowerCase() && p.sidebar.toLowerCase() === sidebarColor.toLowerCase() && p.header.toLowerCase() === headerColor.toLowerCase()
         );
         setActivePreset(match >= 0 ? match : null);
     }, [themeColors]);
@@ -435,6 +483,14 @@ export default function AdminSettings() {
     useEffect(() => {
         setEditCompanyName(companyName || 'Absensi');
     }, [companyName]);
+
+    useEffect(() => {
+        setLoginBrand({
+            kicker: settings.login_brand_kicker ?? 'Sistem kehadiran',
+            title: settings.login_brand_title || companyName || 'Absensi',
+            copy: settings.login_brand_copy ?? 'Absensi, cuti, lembur, dan jadwal kerja dalam satu tempat.'
+        });
+    }, [settings.login_brand_kicker, settings.login_brand_title, settings.login_brand_copy, companyName]);
 
     useEffect(() => {
         setShowPayslipLogo(settings.payslip_show_logo !== 'false');
@@ -608,6 +664,16 @@ export default function AdminSettings() {
         }
     };
 
+    const currentTheme = (patch = {}) => ({
+        primary: selectedPrimary,
+        bg: selectedBg,
+        card_bg: selectedCardBg,
+        btn_bg: selectedBtnBg,
+        sidebar: selectedSidebar,
+        header: selectedHeader,
+        ...patch
+    });
+
     const handlePresetSelect = (index) => {
         const preset = THEME_PRESETS[index];
         setActivePreset(index);
@@ -615,31 +681,35 @@ export default function AdminSettings() {
         setSelectedBg(preset.bg);
         setSelectedCardBg(preset.card_bg);
         setSelectedBtnBg(preset.btn_bg);
-        previewTheme({ primary: preset.primary, bg: preset.bg, card_bg: preset.card_bg, btn_bg: preset.btn_bg });
+        setSelectedSidebar(preset.sidebar);
+        setSelectedHeader(preset.header);
+        previewTheme({
+            primary: preset.primary,
+            bg: preset.bg,
+            card_bg: preset.card_bg,
+            btn_bg: preset.btn_bg,
+            sidebar: preset.sidebar,
+            header: preset.header
+        });
     };
 
     const handleCustomColorChange = (field, value) => {
         setActivePreset(null);
-        if (field === 'primary') {
-            setSelectedPrimary(value);
-            previewTheme({ primary: value, bg: selectedBg, card_bg: selectedCardBg, btn_bg: selectedBtnBg });
-        } else if (field === 'bg') {
-            setSelectedBg(value);
-            previewTheme({ primary: selectedPrimary, bg: value, card_bg: selectedCardBg, btn_bg: selectedBtnBg });
-        } else if (field === 'card_bg') {
-            setSelectedCardBg(value);
-            previewTheme({ primary: selectedPrimary, bg: selectedBg, card_bg: value, btn_bg: selectedBtnBg });
-        } else if (field === 'btn_bg') {
-            setSelectedBtnBg(value);
-            previewTheme({ primary: selectedPrimary, bg: selectedBg, card_bg: selectedCardBg, btn_bg: value });
-        }
+        const patch = { [field]: value };
+        if (field === 'primary') setSelectedPrimary(value);
+        else if (field === 'bg') setSelectedBg(value);
+        else if (field === 'card_bg') setSelectedCardBg(value);
+        else if (field === 'btn_bg') setSelectedBtnBg(value);
+        else if (field === 'sidebar') setSelectedSidebar(value);
+        else if (field === 'header') setSelectedHeader(value);
+        previewTheme(currentTheme(patch));
     };
 
     const handleThemeSave = async () => {
         setThemeLoading(true);
         setThemeMessage({ type: '', text: '' });
         try {
-            await updateTheme({ primary: selectedPrimary, bg: selectedBg, card_bg: selectedCardBg, btn_bg: selectedBtnBg });
+            await updateTheme(currentTheme());
             setThemeMessage({ type: 'success', text: 'Tema berhasil disimpan!' });
         } catch (error) {
             setThemeMessage({ type: 'danger', text: error.message || 'Gagal menyimpan tema' });
@@ -654,8 +724,10 @@ export default function AdminSettings() {
         setSelectedBg(DEFAULT_THEME.bg);
         setSelectedCardBg(DEFAULT_THEME.card_bg);
         setSelectedBtnBg(DEFAULT_THEME.btn_bg);
+        setSelectedSidebar(DEFAULT_THEME.sidebar);
+        setSelectedHeader(DEFAULT_THEME.header);
         setActivePreset(0);
-        previewTheme({ primary: DEFAULT_THEME.primary, bg: DEFAULT_THEME.bg, card_bg: DEFAULT_THEME.card_bg, btn_bg: DEFAULT_THEME.btn_bg });
+        previewTheme({ ...DEFAULT_THEME });
     };
 
     // Leave Settings Handlers
@@ -787,6 +859,23 @@ export default function AdminSettings() {
         }
     };
 
+    const handleLoginBrandSave = async () => {
+        setLoginBrandLoading(true);
+        setLoginBrandMessage({ type: '', text: '' });
+        try {
+            await updateLoginBrand({
+                login_brand_kicker: loginBrand.kicker,
+                login_brand_title: loginBrand.title,
+                login_brand_copy: loginBrand.copy
+            });
+            setLoginBrandMessage({ type: 'success', text: 'Teks panel login berhasil disimpan' });
+        } catch (error) {
+            setLoginBrandMessage({ type: 'danger', text: error.message || 'Gagal menyimpan teks panel login' });
+        } finally {
+            setLoginBrandLoading(false);
+        }
+    };
+
     const handleCompanyNameSave = async () => {
         if (!editCompanyName.trim()) return;
         setCompanyLoading(true);
@@ -882,7 +971,7 @@ export default function AdminSettings() {
                         )}
 
                         <p style={{ fontSize: '0.85rem', color: 'var(--gray-600)', marginBottom: '1rem' }}>
-                            Nama ini akan ditampilkan di sidebar navigasi dan area branding aplikasi.
+                            Nama ini tampil di sidebar dan di tengah panel cokelat halaman login, di bawah logo.
                         </p>
 
                         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end' }}>
@@ -894,9 +983,9 @@ export default function AdminSettings() {
                                     className="form-input"
                                     type="text"
                                     value={editCompanyName}
-                                    onChange={(e) => setEditCompanyName(e.target.value)}
+                                    onChange={(e) => setEditCompanyName(e.target.value.replace(/[\r\n]+/g, ' '))}
                                     placeholder="Contoh: PT Jagatraya"
-                                    maxLength={50}
+                                    maxLength={120}
                                     style={{ background: 'white', color: 'var(--gray-900)', border: '1.5px solid var(--gray-200)' }}
                                 />
                             </div>
@@ -919,6 +1008,75 @@ export default function AdminSettings() {
                     </div>
                 </div>
 
+                        {/* ============ LOGIN PANEL ============ */}
+                <div className="card">
+                    <div className="card-header">
+                        <h2 className="card-title"><Icon name="Image" size={16} inline /> Panel Login</h2>
+                    </div>
+                    <div style={{ padding: '0.5rem 0' }}>
+                        {loginBrandMessage.text && (
+                            <div className={`alert alert-${loginBrandMessage.type}`} style={{ marginBottom: '1rem' }}>
+                                {loginBrandMessage.text}
+                            </div>
+                        )}
+                        <p style={{ fontSize: '0.85rem', color: 'var(--gray-600)', marginBottom: '1rem' }}>
+                            Teks di pojok atas panel cokelat. Logo dan nama perusahaan tampil di tengah panel yang sama.
+                        </p>
+                        <div className="form-group">
+                            <label className="form-label">Teks kecil</label>
+                            <input
+                                className="form-input"
+                                type="text"
+                                value={loginBrand.kicker}
+                                maxLength={80}
+                                onChange={(e) => setLoginBrand((prev) => ({ ...prev, kicker: e.target.value }))}
+                                placeholder="Sistem kehadiran"
+                            />
+                        </div>
+                        <div className="form-group">
+                            <label className="form-label">Judul</label>
+                            <input
+                                className="form-input"
+                                type="text"
+                                value={loginBrand.title}
+                                maxLength={120}
+                                onChange={(e) => setLoginBrand((prev) => ({ ...prev, title: e.target.value.replace(/[\r\n]+/g, ' ') }))}
+                                placeholder="Absensi"
+                            />
+                        </div>
+                        <div className="form-group">
+                            <label className="form-label">Deskripsi</label>
+                            <textarea
+                                className="form-input"
+                                rows={2}
+                                value={loginBrand.copy}
+                                maxLength={240}
+                                onChange={(e) => setLoginBrand((prev) => ({ ...prev, copy: e.target.value }))}
+                                placeholder="Absensi, cuti, lembur, dan jadwal kerja dalam satu tempat."
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleLoginBrandSave}
+                            disabled={loginBrandLoading || !loginBrand.title.trim()}
+                        >
+                            {loginBrandLoading ? 'Menyimpan...' : 'Simpan teks'}
+                        </button>
+
+                        <div style={{ marginTop: '1.5rem' }}>
+                            <LogoUploader
+                                title="Logo tengah panel"
+                                type="login_center_logo"
+                                currentLogoUrl={settings.login_center_logo || ''}
+                                updateLogoFn={updateLogo}
+                                onRemove={() => removeLogo('login_center_logo')}
+                                hint="Logo ini tampil di tengah panel cokelat, di atas nama perusahaan. PNG transparan disarankan."
+                            />
+                        </div>
+                    </div>
+                </div>
+
                         {/* ============ LOGO SECTION ============ */}
                 <div className="card">
                     <div className="card-header">
@@ -930,13 +1088,6 @@ export default function AdminSettings() {
                             title="Logo Utama Aplikasi" 
                             type="app_logo" 
                             currentLogoUrl={settings.app_logo} 
-                            updateLogoFn={updateLogo} 
-                        />
-                        
-                        <LogoUploader 
-                            title="Logo Login Page" 
-                            type="login_logo" 
-                            currentLogoUrl={settings.login_logo || settings.app_logo} 
                             updateLogoFn={updateLogo} 
                         />
                         
@@ -1108,7 +1259,7 @@ export default function AdminSettings() {
                                     textTransform: 'uppercase',
                                     letterSpacing: '0.02em'
                                 }}>
-                                    Warna Utama (Sidebar)
+                                    Warna Sidebar
                                 </label>
                                 <div style={{
                                     display: 'flex',
@@ -1121,8 +1272,8 @@ export default function AdminSettings() {
                                 }}>
                                     <input
                                         type="color"
-                                        value={selectedPrimary}
-                                        onChange={(e) => handleCustomColorChange('primary', e.target.value)}
+                                        value={selectedSidebar}
+                                        onChange={(e) => handleCustomColorChange('sidebar', e.target.value)}
                                         style={{
                                             width: '40px',
                                             height: '40px',
@@ -1141,10 +1292,62 @@ export default function AdminSettings() {
                                             color: 'var(--gray-800)',
                                             textTransform: 'uppercase'
                                         }}>
-                                            {selectedPrimary}
+                                            {selectedSidebar}
                                         </div>
                                         <div style={{ fontSize: '0.7rem', color: 'var(--gray-500)' }}>
-                                            Sidebar, header, aksen
+                                            Menu kiri dan panel masuk
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label style={{
+                                    display: 'block',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 600,
+                                    color: 'var(--gray-600)',
+                                    marginBottom: '0.5rem',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.02em'
+                                }}>
+                                    Warna Header
+                                </label>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.75rem',
+                                    background: 'var(--gray-50)',
+                                    padding: '0.6rem 0.75rem',
+                                    borderRadius: 'var(--radius-md)',
+                                    border: '1.5px solid var(--gray-200)'
+                                }}>
+                                    <input
+                                        type="color"
+                                        value={selectedHeader}
+                                        onChange={(e) => handleCustomColorChange('header', e.target.value)}
+                                        style={{
+                                            width: '40px',
+                                            height: '40px',
+                                            border: 'none',
+                                            borderRadius: 'var(--radius)',
+                                            cursor: 'pointer',
+                                            padding: 0,
+                                            background: 'transparent',
+                                        }}
+                                    />
+                                    <div style={{ flex: 1 }}>
+                                        <div style={{
+                                            fontFamily: 'monospace',
+                                            fontSize: '0.9rem',
+                                            fontWeight: 600,
+                                            color: 'var(--gray-800)',
+                                            textTransform: 'uppercase'
+                                        }}>
+                                            {selectedHeader}
+                                        </div>
+                                        <div style={{ fontSize: '0.7rem', color: 'var(--gray-500)' }}>
+                                            Bilah atas
                                         </div>
                                     </div>
                                 </div>
@@ -1307,6 +1510,58 @@ export default function AdminSettings() {
                                     </div>
                                 </div>
                             </div>
+
+                            <div>
+                                <label style={{
+                                    display: 'block',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 600,
+                                    color: 'var(--gray-600)',
+                                    marginBottom: '0.5rem',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.02em'
+                                }}>
+                                    Warna Aksen
+                                </label>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.75rem',
+                                    background: 'var(--gray-50)',
+                                    padding: '0.6rem 0.75rem',
+                                    borderRadius: 'var(--radius-md)',
+                                    border: '1.5px solid var(--gray-200)'
+                                }}>
+                                    <input
+                                        type="color"
+                                        value={selectedPrimary}
+                                        onChange={(e) => handleCustomColorChange('primary', e.target.value)}
+                                        style={{
+                                            width: '40px',
+                                            height: '40px',
+                                            border: 'none',
+                                            borderRadius: 'var(--radius)',
+                                            cursor: 'pointer',
+                                            padding: 0,
+                                            background: 'transparent',
+                                        }}
+                                    />
+                                    <div style={{ flex: 1 }}>
+                                        <div style={{
+                                            fontFamily: 'monospace',
+                                            fontSize: '0.9rem',
+                                            fontWeight: 600,
+                                            color: 'var(--gray-800)',
+                                            textTransform: 'uppercase'
+                                        }}>
+                                            {selectedPrimary}
+                                        </div>
+                                        <div style={{ fontSize: '0.7rem', color: 'var(--gray-500)' }}>
+                                            Garis aktif dan fokus
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         {/* Live Preview */}
@@ -1333,12 +1588,12 @@ export default function AdminSettings() {
                                 borderRadius: 'var(--radius-md)',
                                 overflow: 'hidden',
                                 boxShadow: 'var(--shadow-md)',
-                                height: '90px',
+                                height: '110px',
                             }}>
                                 {/* Mini sidebar preview */}
                                 <div style={{
                                     width: '60px',
-                                    background: `linear-gradient(180deg, ${selectedPrimary}, ${selectedPrimary}cc)`,
+                                    background: selectedSidebar,
                                     padding: '0.5rem',
                                     display: 'flex',
                                     flexDirection: 'column',
@@ -1355,11 +1610,11 @@ export default function AdminSettings() {
                                 <div style={{
                                     flex: 1,
                                     background: selectedBg,
-                                    padding: '0.75rem',
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    gap: '0.4rem',
                                 }}>
+                                    <div style={{ height: '16px', background: selectedHeader, borderBottom: '1px solid rgba(0,0,0,0.08)' }} />
+                                    <div style={{ padding: '0.55rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', flex: 1 }}>
                                     <div style={{ width: '40%', height: '8px', borderRadius: '3px', background: selectedPrimary, opacity: 0.8 }} />
                                     <div style={{ width: '60%', height: '5px', borderRadius: '2px', background: 'var(--gray-300)' }} />
                                     <div style={{
@@ -1374,6 +1629,7 @@ export default function AdminSettings() {
                                     </div>
                                 </div>
                             </div>
+                        </div>
                         </div>
 
                         {/* Action Buttons */}

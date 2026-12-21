@@ -6,9 +6,11 @@ const SettingsContext = createContext(null);
 // Default theme colors
 const DEFAULT_THEME = {
     primary: '#6D0000',
-    bg: '#fff8f8',
+    bg: '#f3f4f6',
     card_bg: '#ffffff',
-    btn_bg: '#ef4444'
+    btn_bg: '#ef4444',
+    sidebar: '#6D0000',
+    header: '#ffffff'
 };
 
 // Helper: convert hex to RGB values
@@ -39,11 +41,40 @@ function lightenColor(hex, percent) {
 }
 
 // Apply theme CSS variables to document
-function applyThemeToDOM(primary, bg, card_bg = '#ffffff', btn_bg = '#ef4444') {
+function isLightColor(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const channel = (value) => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    return luminance > 0.45;
+}
+
+function applySurfaceVars(root, prefix, hex) {
+    const light = isLightColor(hex);
+    root.style.setProperty(`--${prefix}`, hex);
+    root.style.setProperty(`--${prefix}-text`, light ? '#1f2937' : '#ffffff');
+    root.style.setProperty(`--${prefix}-muted`, light ? 'rgba(31, 41, 55, 0.62)' : 'rgba(255, 255, 255, 0.72)');
+    root.style.setProperty(`--${prefix}-soft`, light ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.1)');
+    root.style.setProperty(`--${prefix}-line`, light ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.14)');
+}
+
+function resolveCardBg(bg, card_bg) {
+    const chosen = String(card_bg || '').trim().toLowerCase();
+    if (!chosen || chosen === '#ffffff' || chosen === '#fff') {
+        return isLightColor(bg) ? darkenColor(bg, 7) : lightenColor(bg, 16);
+    }
+    return card_bg;
+}
+
+function applyThemeToDOM(primary, bg, card_bg = '#ffffff', btn_bg = '#ef4444', sidebar = DEFAULT_THEME.sidebar, header = DEFAULT_THEME.header) {
     const root = document.documentElement;
     const rgb = hexToRgb(primary);
     const bgRgb = hexToRgb(bg);
-    const cardRgb = hexToRgb(card_bg);
+    const resolvedCard = resolveCardBg(bg, card_bg);
+    const cardRgb = hexToRgb(resolvedCard);
+    const cardLight = isLightColor(resolvedCard);
 
     root.style.setProperty('--theme-primary', primary);
     root.style.setProperty('--theme-primary-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
@@ -56,11 +87,15 @@ function applyThemeToDOM(primary, bg, card_bg = '#ffffff', btn_bg = '#ef4444') {
     root.style.setProperty('--theme-bg', bg);
     root.style.setProperty('--theme-bg-rgb', `${bgRgb.r}, ${bgRgb.g}, ${bgRgb.b}`);
     
-    root.style.setProperty('--theme-card-bg', card_bg);
+    root.style.setProperty('--theme-card-bg', resolvedCard);
     root.style.setProperty('--theme-card-bg-rgb', `${cardRgb.r}, ${cardRgb.g}, ${cardRgb.b}`);
+    root.style.setProperty('--theme-card-bg-hover', cardLight ? darkenColor(resolvedCard, 4) : lightenColor(resolvedCard, 8));
+    root.style.setProperty('--theme-card-line', cardLight ? darkenColor(resolvedCard, 10) : lightenColor(resolvedCard, 14));
 
     root.style.setProperty('--theme-btn-bg', btn_bg);
     root.style.setProperty('--gradient-primary', `linear-gradient(135deg, ${btn_bg} 0%, ${darkenColor(btn_bg, 15)} 100%)`);
+    applySurfaceVars(root, 'theme-sidebar', sidebar || primary);
+    applySurfaceVars(root, 'theme-header', header || DEFAULT_THEME.header);
 }
 
 export function SettingsProvider({ children }) {
@@ -73,7 +108,7 @@ export function SettingsProvider({ children }) {
 
     // Apply theme on mount and when colors change
     useEffect(() => {
-        applyThemeToDOM(themeColors.primary, themeColors.bg, themeColors.card_bg, themeColors.btn_bg);
+        applyThemeToDOM(themeColors.primary, themeColors.bg, themeColors.card_bg, themeColors.btn_bg, themeColors.sidebar, themeColors.header);
     }, [themeColors]);
 
     useEffect(() => {
@@ -92,8 +127,10 @@ export function SettingsProvider({ children }) {
                 const bg = data.theme_bg_color || DEFAULT_THEME.bg;
                 const card_bg = data.theme_card_bg_color || DEFAULT_THEME.card_bg;
                 const btn_bg = data.theme_btn_bg_color || DEFAULT_THEME.btn_bg;
-                setThemeColors({ primary, bg, card_bg, btn_bg });
-                applyThemeToDOM(primary, bg, card_bg, btn_bg);
+                const sidebar = data.theme_sidebar_color || primary;
+                const header = data.theme_header_color || DEFAULT_THEME.header;
+                setThemeColors({ primary, bg, card_bg, btn_bg, sidebar, header });
+                applyThemeToDOM(primary, bg, card_bg, btn_bg, sidebar, header);
                 // Load company name
                 if (data.company_name) {
                     setCompanyName(data.company_name);
@@ -133,16 +170,37 @@ export function SettingsProvider({ children }) {
         }
     };
 
+    const removeLogo = async (type) => {
+        await settingsAPI.removeLogo(type);
+        setSettings(prev => ({ ...prev, [type]: '' }));
+    };
+
+    const updateLoginBrand = async (brand) => {
+        const data = await settingsAPI.updateLoginBrand(brand);
+        setSettings(prev => ({
+            ...prev,
+            login_brand_kicker: data.login_brand_kicker,
+            login_brand_title: data.login_brand_title,
+            login_brand_copy: data.login_brand_copy,
+        }));
+        return data;
+    };
+
     const updateTheme = async (colors) => {
         try {
+            const sidebar = colors.sidebar || colors.primary || DEFAULT_THEME.sidebar;
+            const header = colors.header || DEFAULT_THEME.header;
             await settingsAPI.updateTheme({
                 primary_color: colors.primary,
                 bg_color: colors.bg,
                 card_bg_color: colors.card_bg || '#ffffff',
-                btn_bg_color: colors.btn_bg || DEFAULT_THEME.btn_bg
+                btn_bg_color: colors.btn_bg || DEFAULT_THEME.btn_bg,
+                sidebar_color: sidebar,
+                header_color: header
             });
-            setThemeColors(colors);
-            applyThemeToDOM(colors.primary, colors.bg, colors.card_bg, colors.btn_bg);
+            const next = { ...colors, sidebar, header };
+            setThemeColors(next);
+            applyThemeToDOM(next.primary, next.bg, next.card_bg, next.btn_bg, next.sidebar, next.header);
         } catch (error) {
             console.error('Update theme failed:', error);
             throw error;
@@ -183,17 +241,17 @@ export function SettingsProvider({ children }) {
 
     // Preview theme without saving (for live preview)
     const previewTheme = useCallback((colors) => {
-        applyThemeToDOM(colors.primary, colors.bg, colors.card_bg || '#ffffff', colors.btn_bg || DEFAULT_THEME.btn_bg);
+        applyThemeToDOM(colors.primary, colors.bg, colors.card_bg || '#ffffff', colors.btn_bg || DEFAULT_THEME.btn_bg, colors.sidebar || colors.primary, colors.header || DEFAULT_THEME.header);
     }, []);
 
     // Reset preview to saved colors
     const resetPreview = useCallback(() => {
-        applyThemeToDOM(themeColors.primary, themeColors.bg, themeColors.card_bg, themeColors.btn_bg);
+        applyThemeToDOM(themeColors.primary, themeColors.bg, themeColors.card_bg, themeColors.btn_bg, themeColors.sidebar, themeColors.header);
     }, [themeColors]);
 
     return (
         <SettingsContext.Provider value={{
-            settings, loading, fetchSettings, updateLogo, updatePayslipShowLogo, updatePayslipFields,
+            settings, loading, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields,
             themeColors, updateTheme, previewTheme, resetPreview,
             companyName, updateCompanyName,
             DEFAULT_THEME

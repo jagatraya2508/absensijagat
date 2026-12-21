@@ -129,42 +129,38 @@ function AppLayout({ children }) {
                 <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />
             )}
             <Sidebar isOpen={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
-            <main className="main-content" style={{ position: 'relative' }}>
-                <div className="global-logo-container">
-                    <NotificationBell />
-                    {user?.photo ? (
-                        <img 
-                            src={user.photo} 
-                            alt="Profile" 
-                            className="sidebar-user-avatar"
-                            style={{
-                                width: '32px',
-                                height: '32px',
-                                cursor: 'pointer',
-                                objectFit: 'cover',
-                                padding: 0,
-                                border: '2px solid rgba(255,255,255,0.2)'
-                            }}
-                            title={user?.name || 'User'}
-                            onClick={() => navigate('/change-password')}
-                        />
-                    ) : (
-                        <div
-                            className="sidebar-user-avatar"
-                            style={{
-                                width: '32px',
-                                height: '32px',
-                                fontSize: '14px',
-                                cursor: 'pointer'
-                            }}
-                            title={user?.name || 'User'}
+            <main className="main-content">
+                <header className="app-topbar">
+                    <div className="app-topbar-actions">
+                        <NotificationBell />
+                        <button
+                            type="button"
+                            className="app-userchip"
+                            title={user?.name || 'Profil'}
                             onClick={() => navigate('/change-password')}
                         >
-                            {user?.name?.charAt(0) || '?'}
-                        </div>
-                    )}
+                            {user?.photo ? (
+                                <img
+                                    src={user.photo}
+                                    alt=""
+                                    className="sidebar-user-avatar"
+                                    style={{ width: 32, height: 32, objectFit: 'cover', padding: 0 }}
+                                />
+                            ) : (
+                                <div className="sidebar-user-avatar" style={{ width: 32, height: 32, fontSize: 14 }}>
+                                    {user?.name?.charAt(0) || '?'}
+                                </div>
+                            )}
+                            <span className="app-userchip-meta">
+                                <span className="app-userchip-name">{user?.name || 'Pengguna'}</span>
+                                <span className="app-userchip-role">{user?.role?.replaceAll('_', ' ') || 'karyawan'}</span>
+                            </span>
+                        </button>
+                    </div>
+                </header>
+                <div className="app-page">
+                    {children}
                 </div>
-                {children}
             </main>
         </div>
     );

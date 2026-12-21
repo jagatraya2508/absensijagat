@@ -22,6 +22,10 @@ export default function Login() {
     const { login } = useAuth();
     const { settings, companyName } = useSettings();
     const navigate = useNavigate();
+    const brandKicker = settings.login_brand_kicker ?? 'Sistem kehadiran';
+    const brandTitle = settings.login_brand_title || companyName || 'Absensi';
+    const brandCopy = settings.login_brand_copy ?? 'Absensi, cuti, lembur, dan jadwal kerja dalam satu tempat.';
+    const centerLogo = settings.login_center_logo || settings.login_logo || '';
 
     // Check if running in a native Capacitor wrapper
     const isNativeApp = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -49,12 +53,38 @@ export default function Login() {
 
     return (
         <div className="login-page">
+            <aside className="login-brand">
+                <div className="login-brand-inner">
+                    {centerLogo && (
+                        <img
+                            className="login-brand-logo"
+                            src={centerLogo}
+                            alt=""
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                    )}
+                    {brandKicker && <p className="login-brand-kicker">{brandKicker}</p>}
+                    <h2>{brandTitle}</h2>
+                    {brandCopy && <p className="login-brand-copy">{brandCopy}</p>}
+                </div>
+                <div className="login-brand-center">
+                    {centerLogo && (
+                        <img
+                            className="login-brand-center-logo"
+                            src={centerLogo}
+                            alt=""
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                    )}
+                    <p className="login-brand-center-name">{companyName || 'Absensi'}</p>
+                </div>
+            </aside>
+            <div className="login-stage">
             <div className="login-container">
                 <div className="login-card">
                     <div className="login-logo">
-                        <img src={settings.login_logo || settings.app_logo} alt="Logo" style={{ width: '150px', maxWidth: '100%', height: 'auto', marginBottom: '1rem' }} />
-                        <h1>{companyName || 'Absensi Karyawan'}</h1>
-                        <p>Silakan login untuk melanjutkan</p>
+                        <h1>Masuk</h1>
+                        <p>Gunakan User ID dan password Anda.</p>
                     </div>
 
                     {error && (
@@ -124,7 +154,7 @@ export default function Login() {
                         <div style={{ textAlign: 'right', marginTop: '-0.5rem', marginBottom: '1rem' }}>
                             <button
                                 type="button"
-                                style={{ background: 'none', border: 'none', color: 'var(--primary-300)', fontSize: '0.85rem', cursor: 'pointer', padding: 0 }}
+                                style={{ background: 'none', border: 'none', color: 'var(--theme-primary)', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
                                 onClick={() => { setShowForgot(true); setForgotErr(''); setForgotMsg(''); setForgotId(''); }}
                             >
                                 Lupa Password?
@@ -167,9 +197,10 @@ export default function Login() {
                     </div>
                 )}
 
-                <p className="text-center text-muted" style={{ marginTop: '1.5rem', fontSize: '0.85rem' }}>
-                    © 2024 {companyName || 'Absensi Karyawan'}. All rights reserved.
+                <p className="text-center text-muted" style={{ marginTop: '1.25rem', fontSize: '0.8rem' }}>
+                    © {new Date().getFullYear()} {companyName || 'Absensi Karyawan'}
                 </p>
+            </div>
             </div>
 
             {/* Forgot Password Modal */}

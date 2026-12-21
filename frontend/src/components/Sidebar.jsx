@@ -205,7 +205,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                                     textAlign: 'left',
                                     boxShadow: '0 4px 14px rgba(0, 0, 0, 0.15), inset 0 1px 1px rgba(255, 255, 255, 0.2)',
                                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                                    color: '#ffffff'
+                                    color: 'var(--theme-sidebar-text)'
                                 }}
                                 onMouseEnter={e => {
                                     e.currentTarget.style.background = 'linear-gradient(135deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.09) 100%)';
