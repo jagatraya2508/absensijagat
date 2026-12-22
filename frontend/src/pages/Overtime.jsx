@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
+import { hoursFromRange, formatOvertimeDuration, formatOvertimeEstimate } from '../utils/overtimeCalc';
+import { settingsAPI } from '../utils/api';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -38,6 +40,7 @@ export default function Overtime() {
     const [departments, setDepartments] = useState([]);
     const EMP_PAGE_SIZE = 8;
     const [empPage, setEmpPage] = useState(1);
+    const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
 
     const fetchRequests = useCallback(async () => {
         setLoading(true);
@@ -94,6 +97,9 @@ export default function Overtime() {
         fetchAllShifts();
         fetchDepartments();
         fetchEmployees();
+        settingsAPI.getOvertimeCalc()
+            .then((data) => setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour'))
+            .catch(() => setOvertimeCalcUnit('per_hour'));
 
         const afterPrint = () => setPrintData(null);
         window.addEventListener('afterprint', afterPrint);
@@ -132,12 +138,7 @@ export default function Overtime() {
     }
 
     function calcHours(startStr, endStr) {
-        if (!startStr || !endStr) return 0;
-        const [sh, sm] = String(startStr).substring(0, 5).split(':').map(Number);
-        const [eh, em] = String(endStr).substring(0, 5).split(':').map(Number);
-        let diff = (eh * 60 + em) - (sh * 60 + sm);
-        if (diff < 0) diff += 1440;
-        return Math.round((diff / 60) * 10) / 10;
+        return hoursFromRange(startStr, endStr, overtimeCalcUnit);
     }
 
     function calcEstimatedHours() {
@@ -372,7 +373,9 @@ export default function Overtime() {
 
     const dualBeforeHours = calcHours(dualBefore.start, dualBefore.end);
     const dualAfterHours = calcHours(dualAfter.start, dualAfter.end);
-    const totalDualHours = Math.round((dualBeforeHours + dualAfterHours) * 10) / 10;
+    const totalDualHours = overtimeCalcUnit === 'per_minute'
+        ? Math.round((dualBeforeHours + dualAfterHours) * 10000) / 10000
+        : Math.round((dualBeforeHours + dualAfterHours) * 10) / 10;
 
     function applyBeforeShift(hours) {
         if (!selectedShift) return;
@@ -480,7 +483,7 @@ export default function Overtime() {
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                                                     <span style={{ fontWeight: 600 }}>{formatTime(req.overtime_start)} - {formatTime(req.overtime_end)}</span>
-                                                    <span className="badge" style={{ background: 'rgba(255,255,255,0.1)' }}>{req.estimated_hours}h</span>
+                                                    <span className="badge" style={{ background: 'rgba(255,255,255,0.1)' }}>{formatOvertimeDuration(req.estimated_hours)}</span>
                                                 </div>
                                                 {req.overtime_category && (
                                                     <span className={`badge ${req.overtime_category === 'Lembur Awal' ? 'badge-info' : req.overtime_category === 'Lembur Akhir' ? 'badge-warning' : 'badge-secondary'}`}
@@ -692,7 +695,7 @@ export default function Overtime() {
                                         </div>
                                         <div className="form-group">
                                             <label className="form-label">Estimasi (jam)</label>
-                                            <input type="text" className="form-input" readOnly value={calcEstimatedHours()} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                            <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(otForm.overtime_start, otForm.overtime_end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                         </div>
                                     </div>
 
@@ -780,7 +783,7 @@ export default function Overtime() {
                                             </div>
                                             <div>
                                                 <label className="form-label" style={{ fontSize: '0.72rem' }}>Estimasi</label>
-                                                <input type="text" className="form-input" readOnly value={`${dualBeforeHours} jam`} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                                <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(dualBefore.start, dualBefore.end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                             </div>
                                         </div>
                                         {isDualBeforeOverlap && (
@@ -823,7 +826,7 @@ export default function Overtime() {
                                             </div>
                                             <div>
                                                 <label className="form-label" style={{ fontSize: '0.72rem' }}>Estimasi</label>
-                                                <input type="text" className="form-input" readOnly value={`${dualAfterHours} jam`} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                                <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(dualAfter.start, dualAfter.end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                             </div>
                                         </div>
                                         {isDualAfterOverlap && (
@@ -983,7 +986,7 @@ export default function Overtime() {
                                 </tr>
                                 <tr>
                                     <td style={{ padding: '0.25rem 0' }}><strong>Waktu Lembur</strong></td>
-                                    <td style={{ padding: '0.25rem 0' }}>: {formatTime(printData.overtime_start)} s/d {formatTime(printData.overtime_end)} ({printData.estimated_hours} jam)
+                                    <td style={{ padding: '0.25rem 0' }}>: {formatTime(printData.overtime_start)} s/d {formatTime(printData.overtime_end)} ({formatOvertimeDuration(printData.estimated_hours)})
                                         {printData.overtime_category && (
                                             <span style={{ marginLeft: '0.5rem', fontWeight: 600 }}>
                                                 [{printData.overtime_category === 'Lembur Awal' ? 'Lembur Awal (Sebelum Shift)' : printData.overtime_category === 'Lembur Akhir' ? 'Lembur Akhir (Sesudah Shift)' : printData.overtime_category}]

@@ -687,6 +687,47 @@ router.put('/attendance-location', authenticateToken, hasPermission('admin.setti
     }
 });
 
+// ========== OVERTIME CALCULATION UNIT ==========
+router.get('/overtime-calc', authenticateToken, async (req, res) => {
+    try {
+        const result = await pool.query(`SELECT key, value FROM settings WHERE key IN ('overtime_calc_unit', 'overtime_duration_mode')`);
+        const map = {};
+        result.rows.forEach((row) => { map[row.key] = row.value; });
+        res.json({
+            overtime_calc_unit: map.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour',
+            overtime_duration_mode: map.overtime_duration_mode === 'attendance' ? 'attendance' : 'full'
+        });
+    } catch (error) {
+        console.error('Get overtime calc settings error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.put('/overtime-calc', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
+    try {
+        const overtime_calc_unit = req.body?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour';
+        const overtime_duration_mode = req.body?.overtime_duration_mode === 'attendance' ? 'attendance' : 'full';
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('overtime_calc_unit', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [overtime_calc_unit]
+        );
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('overtime_duration_mode', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [overtime_duration_mode]
+        );
+        res.json({
+            message: 'Pengaturan hitung lembur berhasil disimpan',
+            overtime_calc_unit,
+            overtime_duration_mode
+        });
+    } catch (error) {
+        console.error('Update overtime calc settings error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
 // ========== HOLIDAY OVERTIME SETTINGS ==========
 router.get('/holiday-overtime', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
     try {

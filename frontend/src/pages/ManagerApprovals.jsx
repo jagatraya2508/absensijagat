@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import Icon from '../components/Icon';
+import { formatOvertimeDuration } from '../utils/overtimeCalc';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -137,7 +138,7 @@ export default function ManagerApprovals() {
                                         <p style={{ margin: '0', color: 'var(--gray-400)', fontSize: '0.95rem' }}>
                                             Mulai pkl. <strong>{formatTime(req.overtime_start)}</strong> s/d <strong>{formatTime(req.overtime_end)}</strong> 
                                             <span style={{ margin: '0 0.5rem' }}>•</span> 
-                                            Estimasi: <strong>{req.estimated_hours} jam</strong>
+                                            Estimasi: <strong>{formatOvertimeDuration(req.estimated_hours)}</strong>
                                             {req.shift_name && (
                                                 <span style={{ marginLeft: '0.5rem', fontSize: '0.85rem', color: 'var(--primary-400)' }}>
                                                     • Shift: {req.shift_name}

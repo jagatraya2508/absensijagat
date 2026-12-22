@@ -6,6 +6,7 @@ const fs = require('fs');
 const { pool } = require('../db');
 const { authenticateToken, isAdmin, hasPermission } = require('../middleware/auth');
 const { calculateDistance } = require('../utils/distance');
+const { getOvertimeCalcUnit, hoursFromMinutes, calcOvertimeAmount } = require('../utils/overtimeCalc');
 const Holidays = require('date-holidays');
 const hd = new Holidays('ID');
 
@@ -94,7 +95,11 @@ async function handleAutoHolidayOvertime({ userId, today, checkinRecord, checkou
 
     const checkInTime = new Date(checkinRecord.recorded_at);
     const checkOutTime = new Date(checkoutTime);
-    const hoursWorked = Math.max(0.1, Math.round(((checkOutTime - checkInTime) / (1000 * 60 * 60)) * 10) / 10);
+    const calcUnit = await getOvertimeCalcUnit();
+    const workedMinutes = Math.max(1, Math.round((checkOutTime - checkInTime) / (1000 * 60)));
+    const hoursWorked = calcUnit === 'per_minute'
+        ? hoursFromMinutes(workedMinutes, calcUnit)
+        : Math.max(0.1, Math.round((workedMinutes / 60) * 10) / 10);
 
     if (hoursWorked <= 0) return null;
 
@@ -150,7 +155,9 @@ async function handleAutoHolidayOvertime({ userId, today, checkinRecord, checkou
         rateLabel = `${rateMultiplier}x tarif dasar (Rp ${baseRate.toLocaleString('id-ID')}/jam)`;
     }
 
-    const totalAmount = Math.round(hoursWorked * effectiveRate);
+    const totalAmount = calcUnit === 'per_minute'
+        ? calcOvertimeAmount(hoursWorked, effectiveRate, 1, calcUnit)
+        : Math.round(hoursWorked * effectiveRate);
     const overtimeDesc = `Lembur otomatis - ${holidayName} (${rateLabel})`;
 
     // Check if auto overtime already recorded for this user and date

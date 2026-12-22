@@ -637,6 +637,11 @@ export const settingsAPI = {
         method: 'PUT',
         body: JSON.stringify({ columns }),
     }),
+    getOvertimeCalc: () => request('/settings/overtime-calc'),
+    updateOvertimeCalc: (data) => request('/settings/overtime-calc', {
+        method: 'PUT',
+        body: JSON.stringify(data),
+    }),
     getHolidayOvertime: () => request('/settings/holiday-overtime'),
     updateHolidayOvertime: (data) => request('/settings/holiday-overtime', {
         method: 'PUT',

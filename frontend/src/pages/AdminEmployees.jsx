@@ -1898,6 +1898,9 @@ export default function AdminEmployees() {
                                         <div className="form-group">
                                             <label className="form-label">Tarif Lembur/Jam (Rp)</label>
                                             <input {...moneyInputProps('overtime_rate')} />
+                                            <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.35rem' }}>
+                                                Jika satuan lembur per menit, tarif per menit = tarif ini ÷ 60.
+                                            </div>
                                         </div>
 
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(234,88,12,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(234,88,12,0.2)' }}>

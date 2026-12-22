@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { reportsAPI, departmentsAPI, divisionsAPI } from '../utils/api';
 import Icon from '../components/Icon';
 import ListPagination, { slicePage } from '../components/ListPagination';
+import { formatOvertimeDuration } from '../utils/overtimeCalc';
 
 function localToday() {
     const d = new Date();
@@ -277,7 +278,7 @@ export default function AdminReports() {
             on_leave: visibleRecords.filter((row) => row.leave_type === 'leave').length,
             on_manual: visibleRecords.filter((row) => row.manual_id).length,
             on_overtime: otRecords.length,
-            total_overtime_hours: Math.round(totalOtHours * 10) / 10
+            total_overtime_hours: Math.round(totalOtHours * 10000) / 10000
         };
     }, [reportType, visibleRecords]);
 
@@ -472,7 +473,7 @@ export default function AdminReports() {
             const otTime = record.overtime_start && record.overtime_end
                 ? `${record.overtime_start} - ${record.overtime_end}${otCatSuffix}`
                 : (record.overtime_hours > 0 ? `Lembur${otCatSuffix}` : '-');
-            const otDuration = record.overtime_hours > 0 ? `${record.overtime_hours} jam` : '-';
+            const otDuration = record.overtime_hours > 0 ? formatOvertimeDuration(record.overtime_hours) : '-';
             return `<tr>
                 <td>${index + 1}</td>
                 <td>${escapeHtml(record.employee_id)}</td>
@@ -488,7 +489,7 @@ export default function AdminReports() {
             </tr>`;
         }).join('');
         const counts = dailySummary
-            ? `<p>Karyawan ${dailySummary.total_employees} · Hadir ${dailySummary.present} · Tidak Hadir ${dailySummary.absent} · Lengkap ${dailySummary.completed} · Izin Terlambat ${dailySummary.on_late} · Cuti ${dailySummary.on_leave} · Pengajuan Absensi ${dailySummary.on_manual} · Lembur ${dailySummary.on_overtime || 0} (${dailySummary.total_overtime_hours || 0} jam)</p>`
+            ? `<p>Karyawan ${dailySummary.total_employees} · Hadir ${dailySummary.present} · Tidak Hadir ${dailySummary.absent} · Lengkap ${dailySummary.completed} · Izin Terlambat ${dailySummary.on_late} · Cuti ${dailySummary.on_leave} · Pengajuan Absensi ${dailySummary.on_manual} · Lembur ${dailySummary.on_overtime || 0} (${formatOvertimeDuration(dailySummary.total_overtime_hours || 0)})</p>`
             : '';
         const win = window.open('', '_blank');
         if (!win) {
@@ -740,7 +741,7 @@ export default function AdminReports() {
                             <div className="status-card-icon warning"><Icon name="Clock" size={16} inline /></div>
                             <div className="status-card-content">
                                 <h3>Lembur</h3>
-                                <p>{dailySummary.on_overtime} org ({dailySummary.total_overtime_hours} jam)</p>
+                                <p>{dailySummary.on_overtime} org ({formatOvertimeDuration(dailySummary.total_overtime_hours)})</p>
                             </div>
                         </div>
                     )}
@@ -792,7 +793,7 @@ export default function AdminReports() {
                             <div className="status-card-icon warning"><Icon name="Clock" size={16} inline /></div>
                             <div className="status-card-content">
                                 <h3>Lembur</h3>
-                                <p>{report.records.filter(r => (parseFloat(r.overtime_hours) || 0) > 0).length} org ({Math.round(report.records.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0) * 10) / 10} jam)</p>
+                                <p>{report.records.filter(r => (parseFloat(r.overtime_hours) || 0) > 0).length} org ({formatOvertimeDuration(report.records.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0))})</p>
                             </div>
                         </div>
                     )}
@@ -933,7 +934,7 @@ export default function AdminReports() {
                                                         <td data-label="Durasi Lembur">
                                                             {record.overtime_hours > 0 ? (
                                                                 <span className="badge badge-warning" style={{ fontWeight: 600 }}>
-                                                                    {record.overtime_hours} jam
+                                                                    {formatOvertimeDuration(record.overtime_hours)}
                                                                 </span>
                                                             ) : (
                                                                 <span className="text-muted">-</span>
@@ -1086,7 +1087,7 @@ export default function AdminReports() {
                                                         <td data-label="Durasi Lembur">
                                                             {record.overtime_hours > 0 ? (
                                                                 <span className="badge badge-warning" style={{ fontWeight: 600 }}>
-                                                                    {record.overtime_hours} jam
+                                                                    {formatOvertimeDuration(record.overtime_hours)}
                                                                 </span>
                                                             ) : (
                                                                 <span className="text-muted">-</span>
@@ -1270,7 +1271,7 @@ export default function AdminReports() {
                                     <span>OFF {detailReport.summary.on_off}</span>
                                     {(detailReport.summary.total_overtime_hours > 0 || detailReport.summary.on_overtime > 0) && (
                                         <span style={{ color: 'var(--warning-400)', fontWeight: 600 }}>
-                                            ⚡ Lembur {detailReport.summary.on_overtime}x ({detailReport.summary.total_overtime_hours} jam)
+                                            ⚡ Lembur {detailReport.summary.on_overtime}x ({formatOvertimeDuration(detailReport.summary.total_overtime_hours)})
                                         </span>
                                     )}
                                 </div>
@@ -1324,7 +1325,7 @@ export default function AdminReports() {
                                                         <td>
                                                             {record.overtime_hours > 0 ? (
                                                                 <span className="badge badge-warning" style={{ fontWeight: 600 }}>
-                                                                    {record.overtime_hours} jam
+                                                                    {formatOvertimeDuration(record.overtime_hours)}
                                                                 </span>
                                                             ) : (
                                                                 <span className="text-muted">-</span>

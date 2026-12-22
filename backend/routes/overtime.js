@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, isAdmin } = require('../middleware/auth');
+const { getOvertimeCalcUnit, calcOvertimeAmount } = require('../utils/overtimeCalc');
 
 // Get all overtime records (with optional filters)
 router.get('/', authenticateToken, isAdmin, async (req, res) => {
@@ -61,7 +62,8 @@ router.post('/', authenticateToken, isAdmin, async (req, res) => {
             [user_id]
         );
         const rate = empDetail.rows.length > 0 ? parseFloat(empDetail.rows[0].overtime_rate) : 50000;
-        const total = parseFloat(hours) * rate;
+        const calcUnit = await getOvertimeCalcUnit();
+        const total = calcOvertimeAmount(hours, rate, 1, calcUnit);
 
         const result = await pool.query(`
             INSERT INTO overtime_records (user_id, date, hours, rate_per_hour, total_amount, description)
@@ -88,7 +90,8 @@ router.put('/:id', authenticateToken, isAdmin, async (req, res) => {
             [user_id]
         );
         const rate = empDetail.rows.length > 0 ? parseFloat(empDetail.rows[0].overtime_rate) : 50000;
-        const total = parseFloat(hours) * rate;
+        const calcUnit = await getOvertimeCalcUnit();
+        const total = calcOvertimeAmount(hours, rate, 1, calcUnit);
 
         const result = await pool.query(`
             UPDATE overtime_records SET

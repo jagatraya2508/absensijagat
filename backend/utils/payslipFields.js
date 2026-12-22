@@ -1,3 +1,5 @@
+const { formatOvertimeDuration } = require('./overtimeCalc');
+
 const PAYSLIP_FIELD_KEYS = [
     'name', 'employee_id', 'department', 'position', 'npwp', 'bank_name', 'bank_account',
     'basic_salary', 'transport_allowance', 'meal_allowance', 'appreciation_allowance', 'overtime',
@@ -116,7 +118,7 @@ function buildSlipSections(slip, vis) {
     pushLine(income, vis, 'transport_allowance', 'Tunjangan Transport', slip.transport_allowance);
     pushLine(income, vis, 'meal_allowance', 'Tunjangan Makan', slip.meal_allowance);
     pushLine(income, vis, 'appreciation_allowance', 'Tunjangan Apresiasi', slip.appreciation_allowance);
-    pushLine(income, vis, 'overtime', `Lembur (${slip.overtime_hours} jam)`, slip.overtime_amount);
+    pushLine(income, vis, 'overtime', `Lembur (${formatOvertimeDuration(slip.overtime_hours)})`, slip.overtime_amount);
     pushLine(income, vis, 'driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount);
     pushLine(income, vis, 'driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount);
     pushLine(income, vis, 'driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount);

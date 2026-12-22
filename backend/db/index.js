@@ -371,7 +371,7 @@ async function ensureWorkScheduleSchema() {
       department VARCHAR(100),
       overtime_start TIME NOT NULL,
       overtime_end TIME NOT NULL,
-      estimated_hours DECIMAL(4,1) NOT NULL,
+      estimated_hours DECIMAL(8,4) NOT NULL,
       reason TEXT NOT NULL,
       status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'completed')),
       requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -387,7 +387,7 @@ async function ensureWorkScheduleSchema() {
       id SERIAL PRIMARY KEY,
       overtime_request_id INTEGER REFERENCES overtime_requests(id) ON DELETE CASCADE,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-      actual_hours DECIMAL(4,1),
+      actual_hours DECIMAL(8,4),
       notes TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(overtime_request_id, user_id)
@@ -445,6 +445,12 @@ async function ensureWorkScheduleSchema() {
   try {
     await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS overtime_rules_schedule_type_id_key ON overtime_rules (schedule_type_id)');
   } catch (_) { /* already exists as table constraint */ }
+  await pool.query(`ALTER TABLE overtime_requests ALTER COLUMN estimated_hours TYPE DECIMAL(8,4)`);
+  await pool.query(`ALTER TABLE overtime_request_employees ALTER COLUMN actual_hours TYPE DECIMAL(8,4)`);
+  await pool.query(`ALTER TABLE overtime_records ALTER COLUMN hours TYPE DECIMAL(8,4)`);
+  await pool.query(`ALTER TABLE payroll_items ALTER COLUMN overtime_hours TYPE DECIMAL(8,4)`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('overtime_calc_unit', 'per_hour') ON CONFLICT (key) DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('overtime_duration_mode', 'full') ON CONFLICT (key) DO NOTHING`);
 }
 
 async function ensurePayrollPeriodSchema() {

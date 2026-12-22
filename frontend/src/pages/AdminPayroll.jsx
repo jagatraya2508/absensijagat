@@ -5,6 +5,7 @@ import { payrollAPI, settingsAPI, employeesAPI } from '../utils/api';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { parsePayslipFields, payslipShows } from '../utils/payslipFields';
+import { formatOvertimeDuration } from '../utils/overtimeCalc';
 
 function calendarDate(value) {
     const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -413,7 +414,7 @@ export default function AdminPayroll() {
             ['transport_allowance', 'Tunjangan Transport', slip.transport_allowance],
             ['meal_allowance', 'Tunjangan Makan', slip.meal_allowance],
             ['appreciation_allowance', 'Tunjangan Apresiasi', slip.appreciation_allowance],
-            ['overtime', `Lembur (${slip.overtime_hours} jam)`, slip.overtime_amount],
+            ['overtime', `Lembur (${formatOvertimeDuration(slip.overtime_hours)})`, slip.overtime_amount],
             ['driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount],
             ['driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount],
             ['driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount],
@@ -668,7 +669,7 @@ export default function AdminPayroll() {
                                                     <td style={{ whiteSpace: 'nowrap' }}>{item.bank_account || '-'}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.basic_salary)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(tunjangan)}</td>
-                                                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{parseFloat(item.overtime_hours)} jam</td>
+                                                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{formatOvertimeDuration(item.overtime_hours)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.overtime_amount)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.tuang_amount || 0)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.gross_income)}</td>
@@ -701,7 +702,7 @@ export default function AdminPayroll() {
                                             <td></td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.basic)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.allowance)}</td>
-                                            <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{detailTotals.overtimeHours} jam</td>
+                                            <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatOvertimeDuration(detailTotals.overtimeHours)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.overtime)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.tuang)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.gross)}</td>

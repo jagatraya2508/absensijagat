@@ -3,7 +3,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import CompanyCalendar from '../components/CompanyCalendar';
-import { departmentsAPI, positionsAPI, shiftChangeRequestsAPI } from '../utils/api';
+import { departmentsAPI, positionsAPI, shiftChangeRequestsAPI, settingsAPI } from '../utils/api';
+import { hoursFromRange, formatOvertimeDuration, formatOvertimeEstimate } from '../utils/overtimeCalc';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -311,6 +312,7 @@ export default function AdminWorkSchedule() {
     const [otMode, setOtMode] = useState('single'); // 'single' or 'dual'
     const [dualBefore, setDualBefore] = useState({ start: '', end: '' });
     const [dualAfter, setDualAfter] = useState({ start: '', end: '' });
+    const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
 
     // Calendar
     const [calendarEvents, setCalendarEvents] = useState([]);
@@ -424,6 +426,9 @@ export default function AdminWorkSchedule() {
         fetchEmployees();
         fetchAllShifts();
         fetchShiftRequests();
+        settingsAPI.getOvertimeCalc()
+            .then((data) => setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour'))
+            .catch(() => setOvertimeCalcUnit('per_hour'));
     }, [fetchSchedules, fetchDepartments, fetchPositions, fetchEmployees, fetchAllShifts, fetchShiftRequests]);
 
     useEffect(() => {
@@ -851,12 +856,7 @@ export default function AdminWorkSchedule() {
     }
 
     function calcHours(startStr, endStr) {
-        if (!startStr || !endStr) return 0;
-        const [sh, sm] = String(startStr).substring(0, 5).split(':').map(Number);
-        const [eh, em] = String(endStr).substring(0, 5).split(':').map(Number);
-        let diff = (eh * 60 + em) - (sh * 60 + sm);
-        if (diff < 0) diff += 1440;
-        return Math.round((diff / 60) * 10) / 10;
+        return hoursFromRange(startStr, endStr, overtimeCalcUnit);
     }
 
     function calcEstimatedHours() {
@@ -1407,7 +1407,7 @@ export default function AdminWorkSchedule() {
                                         <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem', color: 'var(--gray-700)', flexWrap: 'wrap' }}>
                                             <span>{formatDate(ot.date)}</span>
                                             <span style={{ fontWeight: 600 }}>{formatTime(ot.overtime_start)} - {formatTime(ot.overtime_end)}</span>
-                                            <span><Icon name="Clock" size={14} inline /> {ot.estimated_hours} jam</span>
+                                            <span><Icon name="Clock" size={14} inline /> {formatOvertimeDuration(ot.estimated_hours)}</span>
                                             {ot.shift_name && <span style={{ color: 'var(--primary-400)' }}>Shift: {ot.shift_name}</span>}
                                             {ot.department && <span>{ot.department}</span>}
                                         </div>
@@ -1887,7 +1887,9 @@ export default function AdminWorkSchedule() {
 
         const dualBeforeHours = calcHours(dualBefore.start, dualBefore.end);
         const dualAfterHours = calcHours(dualAfter.start, dualAfter.end);
-        const totalDualHours = Math.round((dualBeforeHours + dualAfterHours) * 10) / 10;
+        const totalDualHours = overtimeCalcUnit === 'per_minute'
+            ? Math.round((dualBeforeHours + dualAfterHours) * 10000) / 10000
+            : Math.round((dualBeforeHours + dualAfterHours) * 10) / 10;
 
         function applyDualBefore(hours) {
             if (!selectedShift) return;
@@ -2059,7 +2061,7 @@ export default function AdminWorkSchedule() {
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label">Estimasi (jam)</label>
-                                        <input type="text" className="form-input" readOnly value={calcEstimatedHours()} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                        <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(otForm.overtime_start, otForm.overtime_end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                     </div>
                                 </div>
 
@@ -2147,7 +2149,7 @@ export default function AdminWorkSchedule() {
                                         </div>
                                         <div>
                                             <label className="form-label" style={{ fontSize: '0.72rem' }}>Estimasi</label>
-                                            <input type="text" className="form-input" readOnly value={`${dualBeforeHours} jam`} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                            <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(dualBefore.start, dualBefore.end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                         </div>
                                     </div>
                                     {isDualBeforeOverlap && (
@@ -2190,7 +2192,7 @@ export default function AdminWorkSchedule() {
                                         </div>
                                         <div>
                                             <label className="form-label" style={{ fontSize: '0.72rem' }}>Estimasi</label>
-                                            <input type="text" className="form-input" readOnly value={`${dualAfterHours} jam`} style={{ background: 'rgba(255,255,255,0.02)' }} />
+                                            <input type="text" className="form-input" readOnly value={formatOvertimeEstimate(dualAfter.start, dualAfter.end, overtimeCalcUnit)} style={{ background: 'rgba(255,255,255,0.02)' }} />
                                         </div>
                                     </div>
                                     {isDualAfterOverlap && (
@@ -2213,7 +2215,7 @@ export default function AdminWorkSchedule() {
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                         <span style={{ fontWeight: 600, color: 'var(--primary-300)' }}>Total Estimasi Lembur:</span>
-                                        <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#fff' }}>{totalDualHours} Jam ({dualBeforeHours}j + {dualAfterHours}j)</span>
+                                        <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#fff' }}>{formatOvertimeDuration(totalDualHours)} ({formatOvertimeDuration(dualBeforeHours)} + {formatOvertimeDuration(dualAfterHours)})</span>
                                     </div>
                                     <div style={{ fontSize: '0.72rem', color: 'var(--gray-400)' }}>
                                         ℹ️ Kedua sesi lembur akan diajukan bersamaan dan otomatis menerbitkan 2 nomor SPL resmi yang berbeda.
@@ -2335,7 +2337,7 @@ export default function AdminWorkSchedule() {
                             <div>
                                 <span style={{ fontSize: '0.75rem', color: 'var(--gray-600)' }}>Jam Lembur</span>
                                 <div style={{ fontWeight: 600, color: 'var(--gray-800)', fontFamily: 'monospace' }}>
-                                    {formatTime(ot.overtime_start)} - {formatTime(ot.overtime_end)} ({ot.estimated_hours} jam)
+                                    {formatTime(ot.overtime_start)} - {formatTime(ot.overtime_end)} ({formatOvertimeDuration(ot.estimated_hours)})
                                 </div>
                                 {ot.overtime_category && (
                                     <div style={{ marginTop: '0.25rem' }}>
@@ -2390,7 +2392,7 @@ export default function AdminWorkSchedule() {
                                             <tr key={i}>
                                                 <td style={{ fontWeight: 600, color: 'var(--gray-800)' }}>{emp.user_name}</td>
                                                 <td>{emp.employee_id}</td>
-                                                <td>{emp.actual_hours ? `${emp.actual_hours} jam` : '-'}</td>
+                                                <td>{emp.actual_hours ? formatOvertimeDuration(emp.actual_hours) : '-'}</td>
                                             </tr>
                                         ))}
                                     </tbody>

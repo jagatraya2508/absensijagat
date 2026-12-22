@@ -5,6 +5,7 @@ const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const { buildSlipSections, resolvePayslipLayout } = require('../utils/payslipFields');
+const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
 const canManagePayroll = hasPermission('admin.payroll');
 
 async function weeksWorkedInMonth(client, userId, year, month) {
@@ -202,12 +203,12 @@ function getPTKP(taxStatus) {
 }
 
 // Approved manual records plus approved pengajuan lembur (SPL).
-// SPL hours use actual hours when filled, otherwise the requested estimate.
-// Amount = hours × tarif lembur karyawan × pengali rate shift (default 1,5).
+// SPL hours use actual hours when filled, otherwise duration from start/end.
+// Amount follows overtime_calc_unit: per hour uses tarif/jam, per minute uses tarif/jam ÷ 60.
 async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyRate) {
+    const { unit: calcUnit, durationMode } = await getOvertimeCalcSettings(client);
     const records = await client.query(`
-        SELECT COALESCE(SUM(hours), 0) AS hours,
-               COALESCE(SUM(total_amount), 0) AS amount
+        SELECT hours, total_amount, rate_per_hour
         FROM overtime_records
         WHERE user_id = $1
           AND status = 'approved'
@@ -216,12 +217,12 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
     `, [userId, rangeStart, rangeEnd]);
 
     const requests = await client.query(`
-        SELECT COALESCE(SUM(COALESCE(ore.actual_hours, otr.estimated_hours)), 0) AS hours,
-               COALESCE(SUM(
-                   COALESCE(ore.actual_hours, otr.estimated_hours)
-                   * $4::numeric
-                   * COALESCE(rl.rate_multiplier, 1.5)
-               ), 0) AS amount
+        SELECT ore.actual_hours,
+               otr.estimated_hours,
+               otr.overtime_start,
+               otr.overtime_end,
+               otr.date,
+               COALESCE(rl.rate_multiplier, 1.5) AS rate_multiplier
         FROM overtime_requests otr
         JOIN overtime_request_employees ore ON ore.overtime_request_id = otr.id
         LEFT JOIN work_shifts ws ON ws.id = otr.shift_id
@@ -230,11 +231,52 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
           AND otr.status IN ('approved', 'completed')
           AND otr.date >= $2::date
           AND otr.date < $3::date
-    `, [userId, rangeStart, rangeEnd, hourlyRate]);
+    `, [userId, rangeStart, rangeEnd]);
+
+    let hours = 0;
+    let amount = 0;
+
+    for (const row of records.rows) {
+        const recordHours = roundHours(row.hours, calcUnit);
+        hours += recordHours;
+        if (calcUnit === 'per_minute') {
+            amount += calcOvertimeAmount(recordHours, row.rate_per_hour || hourlyRate, 1, calcUnit);
+        } else {
+            amount += parseFloat(row.total_amount) || 0;
+        }
+    }
+
+    const attendanceCache = new Map();
+    for (const row of requests.rows) {
+        let checkIn = null;
+        let checkOut = null;
+        if (durationMode === 'attendance' && (row.actual_hours == null || row.actual_hours === '')) {
+            const dateKey = String(row.date).slice(0, 10);
+            if (!attendanceCache.has(dateKey)) {
+                attendanceCache.set(dateKey, await getAttendanceWindow(client, userId, row.date));
+            }
+            const attendance = attendanceCache.get(dateKey);
+            checkIn = attendance.checkIn;
+            checkOut = attendance.checkOut;
+        }
+        const splHours = resolveSplHours({
+            actualHours: row.actual_hours,
+            estimatedHours: row.estimated_hours,
+            start: row.overtime_start,
+            end: row.overtime_end,
+            unit: calcUnit,
+            durationMode,
+            date: row.date,
+            checkIn,
+            checkOut
+        });
+        hours += splHours;
+        amount += calcOvertimeAmount(splHours, hourlyRate, row.rate_multiplier, calcUnit);
+    }
 
     return {
-        hours: parseFloat(records.rows[0].hours) + parseFloat(requests.rows[0].hours),
-        amount: parseFloat(records.rows[0].amount) + parseFloat(requests.rows[0].amount)
+        hours: roundHours(hours, calcUnit),
+        amount
     };
 }
 
@@ -1180,7 +1222,7 @@ router.get('/:id/export/pdf', authenticateToken, canManagePayroll, async (req, r
             doc.text(item.bank_account || '-', cols[3].x, y, { width: cols[3].w });
             doc.text(fmtCurrency(item.basic_salary), cols[4].x, y, { width: cols[4].w, align: 'right' });
             doc.text(fmtCurrency(tunj), cols[5].x, y, { width: cols[5].w, align: 'right' });
-            doc.text(item.overtime_hours + ' jam', cols[6].x, y, { width: cols[6].w, align: 'right' });
+            doc.text(formatOvertimeDuration(item.overtime_hours), cols[6].x, y, { width: cols[6].w, align: 'right' });
             doc.text(fmtCurrency(item.overtime_amount), cols[7].x, y, { width: cols[7].w, align: 'right' });
             doc.text(fmtCurrency(item.gross_income), cols[8].x, y, { width: cols[8].w, align: 'right' });
             doc.text(fmtCurrency(bpjs), cols[9].x, y, { width: cols[9].w, align: 'right' });

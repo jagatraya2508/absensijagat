@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
+const { getOvertimeCalcSettings, resolveReportHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
 const requireReportPermission = hasPermission('admin.reports');
 
 function canViewReports(req, res, next) {
@@ -123,6 +124,30 @@ function computeOvertimeCategory(otStart, otEnd, shiftStart, shiftEnd, isOffDay)
     }
 }
 
+async function applyOvertimeCalcToRows(rows) {
+    const { unit, durationMode } = await getOvertimeCalcSettings();
+    const resolved = [];
+    for (const row of rows) {
+        let nextRow = row;
+        if (
+            durationMode === 'attendance'
+            && row.overtime_start
+            && row.overtime_end
+            && row.user_id
+            && row.check_in_time
+            && !row.check_out_time
+        ) {
+            const attendance = await getAttendanceWindow(pool, row.user_id, row.report_date || row.attendance_date);
+            nextRow = { ...row, check_out_time: attendance.checkOut || row.check_out_time };
+        }
+        resolved.push({
+            ...nextRow,
+            overtime_hours: resolveReportHours(nextRow, unit, durationMode)
+        });
+    }
+    return resolved;
+}
+
 async function fetchAttendanceRows(start, end, userId = null) {
     const params = [start, end];
     let userFilter = '';
@@ -155,6 +180,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
             COALESCE(LEFT(ot_req.overtime_start::text, 5), '') AS overtime_start,
             COALESCE(LEFT(ot_req.overtime_end::text, 5), '') AS overtime_end,
             COALESCE(ot_req.hours, ot_rec.hours, 0)::numeric AS overtime_hours,
+            ot_req.actual_hours AS overtime_actual_hours,
             COALESCE(NULLIF(ot_req.reason, ''), ot_rec.description, '') AS overtime_reason,
             COALESCE(ot_req.shift_name, esa_shift.shift_name, '') AS overtime_shift_name,
             COALESCE(ot_req.shift_start, esa_shift.shift_start) AS overtime_shift_start,
@@ -207,6 +233,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
                 otr.overtime_start,
                 otr.overtime_end,
                 COALESCE(ore.actual_hours, otr.estimated_hours, 0) AS hours,
+                ore.actual_hours,
                 otr.reason,
                 ws.name AS shift_name,
                 ws.start_time AS shift_start,
@@ -243,7 +270,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
         params
     );
 
-    return result.rows.map((row) => ({
+    const mapped = result.rows.map((row) => ({
         ...row,
         report_date: dateOnly(row.report_date),
         department: row.department || '',
@@ -256,6 +283,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
         overtime_reason: row.overtime_reason || '',
         overtime_category: computeOvertimeCategory(row.overtime_start, row.overtime_end, row.overtime_shift_start, row.overtime_shift_end, row.is_off_day)
     }));
+    return applyOvertimeCalcToRows(mapped);
 }
 
 function summarizeAttendance(records, start, end) {
@@ -273,7 +301,7 @@ function summarizeAttendance(records, start, end) {
         on_manual: records.filter((row) => row.manual_id).length,
         on_off: records.filter((row) => row.is_off_day).length,
         on_sick: records.filter((row) => row.leave_type === 'sick').length,
-        total_overtime_hours: Math.round(totalOtHours * 10) / 10,
+        total_overtime_hours: Math.round(totalOtHours * 10000) / 10000,
         on_overtime: otRecords.length
     };
 }
@@ -479,7 +507,7 @@ router.get('/export/daily/pdf', authenticateToken, canViewReports, async (req, r
             const otTime = row.overtime_start && row.overtime_end
                 ? `${row.overtime_start} - ${row.overtime_end}${otCat}`
                 : (row.overtime_hours > 0 ? 'Lembur' : '-');
-            const otDuration = row.overtime_hours > 0 ? `${row.overtime_hours} jam` : '-';
+            const otDuration = row.overtime_hours > 0 ? formatOvertimeDuration(row.overtime_hours) : '-';
             const values = [
                 String(index + 1),
                 row.employee_id || '-',
@@ -545,7 +573,7 @@ router.get('/export/daily/excel', authenticateToken, canViewReports, async (req,
             const otTime = row.overtime_start && row.overtime_end
                 ? `${row.overtime_start} - ${row.overtime_end}${otCat}`
                 : (row.overtime_hours > 0 ? 'Lembur' : '-');
-            const otDuration = row.overtime_hours > 0 ? `${row.overtime_hours} jam` : '-';
+            const otDuration = row.overtime_hours > 0 ? formatOvertimeDuration(row.overtime_hours) : '-';
             worksheet.addRow([
                 index + 1,
                 row.employee_id || '-',
@@ -1110,6 +1138,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
                 COALESCE(LEFT(ot_req.overtime_start::text, 5), '') AS overtime_start,
                 COALESCE(LEFT(ot_req.overtime_end::text, 5), '') AS overtime_end,
                 COALESCE(ot_req.hours, ot_rec.hours, 0)::numeric AS overtime_hours,
+            ot_req.actual_hours AS overtime_actual_hours,
                 COALESCE(NULLIF(ot_req.reason, ''), ot_rec.description, '') AS overtime_reason,
                 COALESCE(ot_req.shift_name, esa_shift.shift_name, '') AS overtime_shift_name,
                 COALESCE(ot_req.shift_start, esa_shift.shift_start) AS overtime_shift_start,
@@ -1136,6 +1165,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
                     otr.overtime_start,
                     otr.overtime_end,
                     COALESCE(ore.actual_hours, otr.estimated_hours, 0) AS hours,
+                    ore.actual_hours,
                     otr.reason,
                     ws.name AS shift_name,
                     ws.start_time AS shift_start,
@@ -1173,7 +1203,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
             params
         );
 
-        const records = result.rows.map(r => ({
+        const records = await applyOvertimeCalcToRows(result.rows.map(r => ({
             ...r,
             attendance_date: r.attendance_date || r.check_in_time || r.check_out_time,
             overtime_hours: parseFloat(r.overtime_hours) || 0,
@@ -1181,7 +1211,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
             overtime_end: r.overtime_end || '',
             overtime_reason: r.overtime_reason || '',
             overtime_category: computeOvertimeCategory(r.overtime_start, r.overtime_end, r.overtime_shift_start, r.overtime_shift_end, r.is_off_day)
-        }));
+        })));
 
         res.json({
             start_date: targetStart,
@@ -1213,6 +1243,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
 
         const result = await pool.query(
             `SELECT 
+                u.id as user_id,
                 u.employee_id,
                 u.name,
                 d.date::date as attendance_date,
@@ -1226,6 +1257,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
                 COALESCE(LEFT(ot_req.overtime_start::text, 5), '') AS overtime_start,
                 COALESCE(LEFT(ot_req.overtime_end::text, 5), '') AS overtime_end,
                 COALESCE(ot_req.hours, ot_rec.hours, 0)::numeric AS overtime_hours,
+            ot_req.actual_hours AS overtime_actual_hours,
                 COALESCE(ot_req.shift_start, esa_shift.shift_start) AS overtime_shift_start,
                 COALESCE(ot_req.shift_end, esa_shift.shift_end) AS overtime_shift_end
             FROM users u
@@ -1247,6 +1279,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
                     otr.overtime_start,
                     otr.overtime_end,
                     COALESCE(ore.actual_hours, otr.estimated_hours, 0) AS hours,
+                    ore.actual_hours,
                     ws.start_time AS shift_start,
                     ws.end_time AS shift_end
                 FROM overtime_request_employees ore
@@ -1280,6 +1313,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
             ORDER BY d.date DESC, u.name ASC`,
             params
         );
+        result.rows = await applyOvertimeCalcToRows(result.rows);
 
         const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' });
 
@@ -1299,7 +1333,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
         const totalOff = result.rows.filter(r => r.is_off_day).length;
         const totalLeave = result.rows.filter(r => r.leave_type).length;
         const otCount = result.rows.filter(r => (parseFloat(r.overtime_hours) || 0) > 0).length;
-        const totalOtHours = Math.round(result.rows.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0) * 10) / 10;
+        const totalOtHours = Math.round(result.rows.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0) * 10000) / 10000;
         doc.fontSize(10);
         doc.text(`Total Record: ${totalRecords}  |  Hadir: ${totalPresent}  |  OFF: ${totalOff}  |  Izin/Cuti: ${totalLeave}  |  Lembur: ${otCount} (${totalOtHours} jam)`);
         doc.moveDown(1);
@@ -1357,7 +1391,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
             const otTime = row.overtime_start && row.overtime_end
                 ? `${row.overtime_start} - ${row.overtime_end}${otCat}`
                 : (otHours > 0 ? 'Lembur' : '-');
-            const otDuration = otHours > 0 ? `${otHours} jam` : '-';
+            const otDuration = otHours > 0 ? formatOvertimeDuration(otHours) : '-';
 
             doc.text(String(index + 1), col1, yPosition);
             doc.text(row.employee_id || '-', col2, yPosition);
@@ -1402,6 +1436,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
 
         const result = await pool.query(
             `SELECT 
+                u.id as user_id,
                 u.employee_id,
                 u.name,
                 d.date::date as attendance_date,
@@ -1416,6 +1451,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
                 COALESCE(LEFT(ot_req.overtime_start::text, 5), '') AS overtime_start,
                 COALESCE(LEFT(ot_req.overtime_end::text, 5), '') AS overtime_end,
                 COALESCE(ot_req.hours, ot_rec.hours, 0)::numeric AS overtime_hours,
+            ot_req.actual_hours AS overtime_actual_hours,
                 COALESCE(ot_req.shift_start, esa_shift.shift_start) AS overtime_shift_start,
                 COALESCE(ot_req.shift_end, esa_shift.shift_end) AS overtime_shift_end
             FROM users u
@@ -1437,6 +1473,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
                     otr.overtime_start,
                     otr.overtime_end,
                     COALESCE(ore.actual_hours, otr.estimated_hours, 0) AS hours,
+                    ore.actual_hours,
                     ws.start_time AS shift_start,
                     ws.end_time AS shift_end
                 FROM overtime_request_employees ore
@@ -1470,6 +1507,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
             ORDER BY d.date DESC, u.name ASC`,
             params
         );
+        result.rows = await applyOvertimeCalcToRows(result.rows);
 
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Riwayat Absensi');
@@ -1520,7 +1558,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
             const otTime = row.overtime_start && row.overtime_end
                 ? `${row.overtime_start} - ${row.overtime_end}${otCat}`
                 : (otHours > 0 ? 'Lembur' : '-');
-            const otDuration = otHours > 0 ? `${otHours} jam` : '-';
+            const otDuration = otHours > 0 ? formatOvertimeDuration(otHours) : '-';
 
             worksheet.addRow([
                 index + 1,
@@ -1556,7 +1594,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
         const totalOff = result.rows.filter(r => r.is_off_day).length;
         const totalLeave = result.rows.filter(r => r.leave_type).length;
         const otCount = result.rows.filter(r => (parseFloat(r.overtime_hours) || 0) > 0).length;
-        const totalOtHours = Math.round(result.rows.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0) * 10) / 10;
+        const totalOtHours = Math.round(result.rows.reduce((sum, r) => sum + (parseFloat(r.overtime_hours) || 0), 0) * 10000) / 10000;
         worksheet.getCell(`A${summaryRow}`).value = `Total Record: ${result.rows.length}  |  Hadir: ${totalPresent}  |  OFF: ${totalOff}  |  Izin/Cuti: ${totalLeave}  |  Lembur: ${otCount} (${totalOtHours} jam)`;
         worksheet.getCell(`A${summaryRow}`).font = { bold: true };
 

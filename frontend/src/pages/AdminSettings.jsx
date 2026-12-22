@@ -176,7 +176,7 @@ function LogoUploader({ title, type, currentLogoUrl, updateLogoFn, onRemove, hin
 const TABS = [
     { id: 'general', label: 'Umum & Tampilan', icon: 'Building2', count: 5, desc: 'Identitas, logo, tema, kolom & daftar driver' },
     { id: 'attendance', label: 'Aturan Absensi', icon: 'MapPin', count: 2, desc: 'Validasi pulang & kemiripan wajah' },
-    { id: 'payroll', label: 'Gaji & Lembur', icon: 'Banknote', count: 3, desc: 'Potongan telat, lembur libur & slip gaji' },
+    { id: 'payroll', label: 'Gaji & Lembur', icon: 'Banknote', count: 4, desc: 'Potongan telat, satuan lembur, lembur libur & slip gaji' },
     { id: 'leave', label: 'Cuti & Izin', icon: 'Palmtree', count: 1, desc: 'Kuota, satuan, approval & cuti besar' },
     { id: 'system', label: 'Sistem & Backup', icon: 'Save', count: 2, desc: 'SMTP email & backup database' },
 ];
@@ -359,6 +359,11 @@ export default function AdminSettings() {
     const [lateDeductionLoading, setLateDeductionLoading] = useState(false);
     const [lateDeductionMessage, setLateDeductionMessage] = useState({ type: '', text: '' });
 
+    const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
+    const [overtimeDurationMode, setOvertimeDurationMode] = useState('full');
+    const [overtimeCalcLoading, setOvertimeCalcLoading] = useState(false);
+    const [overtimeCalcMessage, setOvertimeCalcMessage] = useState({ type: '', text: '' });
+
     // Employee Columns Configuration state
     const [empColumns, setEmpColumns] = useState(() => getInitialVisibleColumns());
     const [empColumnsLoading, setEmpColumnsLoading] = useState(false);
@@ -512,6 +517,7 @@ export default function AdminSettings() {
         fetchAttendanceLocationSettings();
         fetchHolidayOvertimeSettings();
         fetchLateDeductionSettings();
+        fetchOvertimeCalcSettings();
     }, []);
 
     const fetchBackupInfo = async () => {
@@ -647,6 +653,35 @@ export default function AdminSettings() {
             }
         } catch (error) {
             console.error('Failed to load late deduction settings:', error);
+        }
+    };
+
+    const fetchOvertimeCalcSettings = async () => {
+        try {
+            const data = await settingsAPI.getOvertimeCalc();
+            setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour');
+            setOvertimeDurationMode(data?.overtime_duration_mode === 'attendance' ? 'attendance' : 'full');
+        } catch (error) {
+            console.error('Failed to load overtime calc settings:', error);
+        }
+    };
+
+    const handleOvertimeCalcSave = async (e) => {
+        if (e) e.preventDefault();
+        setOvertimeCalcLoading(true);
+        setOvertimeCalcMessage({ type: '', text: '' });
+        try {
+            const res = await settingsAPI.updateOvertimeCalc({
+                overtime_calc_unit: overtimeCalcUnit,
+                overtime_duration_mode: overtimeDurationMode
+            });
+            setOvertimeCalcUnit(res.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour');
+            setOvertimeDurationMode(res.overtime_duration_mode === 'attendance' ? 'attendance' : 'full');
+            setOvertimeCalcMessage({ type: 'success', text: res.message || 'Pengaturan hitung lembur berhasil disimpan!' });
+        } catch (error) {
+            setOvertimeCalcMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan satuan hitung lembur' });
+        } finally {
+            setOvertimeCalcLoading(false);
         }
     };
 
@@ -2552,6 +2587,244 @@ export default function AdminSettings() {
                                     <>
                                         <Icon name="Save" size={16} inline />
                                         <span>Simpan Potongan Keterlambatan</span>
+                                    </>
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                        {/* ============ OVERTIME CALC UNIT SECTION ============ */}
+                <div className="card" style={{ marginBottom: '1.5rem', overflow: 'visible' }}>
+                    <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <div>
+                            <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <Icon name="Clock" size={18} inline /> Hitungan Lembur
+                            </h2>
+                            <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', marginTop: '0.25rem', marginBottom: 0 }}>
+                                Atur satuan nilai lembur dan apakah durasi mengikuti pengajuan penuh atau absensi karyawan.
+                            </p>
+                        </div>
+                        <span className={`badge ${overtimeDurationMode === 'attendance' ? 'badge-info' : 'badge-secondary'}`} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                            {overtimeCalcUnit === 'per_minute' ? 'Per Menit' : 'Per Jam'} · {overtimeDurationMode === 'attendance' ? 'Ikuti Absensi' : 'Lembur Penuh'}
+                        </span>
+                    </div>
+
+                    <div style={{ padding: '0.5rem 0' }}>
+                        {overtimeCalcMessage.text && (
+                            <div className={`alert alert-${overtimeCalcMessage.type}`} style={{ marginBottom: '1.25rem' }}>
+                                <span className="alert-icon">{overtimeCalcMessage.type === 'success' ? 'CheckCircle2' : 'AlertTriangle'}</span>
+                                {overtimeCalcMessage.text}
+                            </div>
+                        )}
+
+                        <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.5rem', display: 'block' }}>
+                            Satuan Nilai Lembur
+                        </label>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                            gap: '1rem',
+                            marginBottom: '1.25rem'
+                        }}>
+                            <div
+                                onClick={() => setOvertimeCalcUnit('per_hour')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeCalcUnit === 'per_hour' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeCalcUnit === 'per_hour' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_calc_unit"
+                                        checked={overtimeCalcUnit === 'per_hour'}
+                                        onChange={() => setOvertimeCalcUnit('per_hour')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Hitungan Per Jam</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Durasi dibulatkan ke 0,1 jam. Nilai = jam × tarif lembur per jam.
+                                </div>
+                            </div>
+
+                            <div
+                                onClick={() => setOvertimeCalcUnit('per_minute')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeCalcUnit === 'per_minute' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeCalcUnit === 'per_minute' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_calc_unit"
+                                        checked={overtimeCalcUnit === 'per_minute'}
+                                        onChange={() => setOvertimeCalcUnit('per_minute')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Hitungan Per Menit</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Setiap menit dihitung. Tarif per menit = tarif per jam ÷ 60.
+                                </div>
+                            </div>
+                        </div>
+
+                        <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.5rem', display: 'block' }}>
+                            Dasar Durasi Lembur
+                        </label>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                            gap: '1rem',
+                            marginBottom: '1.25rem'
+                        }}>
+                            <div
+                                onClick={() => setOvertimeDurationMode('full')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeDurationMode === 'full' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeDurationMode === 'full' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_duration_mode"
+                                        checked={overtimeDurationMode === 'full'}
+                                        onChange={() => setOvertimeDurationMode('full')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Lembur Penuh Sesuai Pengajuan</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Durasi mengikuti jam pengajuan yang disetujui. Datang telat pada lembur sebelum shift, atau pulang lebih awal pada lembur setelah shift, tetap dihitung penuh.
+                                </div>
+                            </div>
+
+                            <div
+                                onClick={() => setOvertimeDurationMode('attendance')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeDurationMode === 'attendance' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeDurationMode === 'attendance' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_duration_mode"
+                                        checked={overtimeDurationMode === 'attendance'}
+                                        onChange={() => setOvertimeDurationMode('attendance')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Sesuai Jam Masuk dan Jam Pulang</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Lembur sebelum shift mengikuti jam masuk. Lembur setelah shift mengikuti jam pulang. Datang telat atau pulang lebih awal mengurangi durasi. Datang lebih awal atau pulang lebih lama tetap dibatasi jam pengajuan.
+                                </div>
+                            </div>
+                        </div>
+
+                        {(() => {
+                            const hourlyRate = 10000;
+                            const sampleMinutes = 70;
+                            const perMinuteRate = hourlyRate / 60;
+                            const hourModeHours = Math.round((sampleMinutes / 60) * 10) / 10;
+                            const amount = overtimeCalcUnit === 'per_minute'
+                                ? Math.round(sampleMinutes * perMinuteRate)
+                                : Math.round(hourModeHours * hourlyRate);
+                            const explanation = overtimeCalcUnit === 'per_minute'
+                                ? `${sampleMinutes} menit × (Rp ${hourlyRate.toLocaleString('id-ID')} ÷ 60) = ${sampleMinutes} × Rp ${perMinuteRate.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`
+                                : `${hourModeHours} jam × Rp ${hourlyRate.toLocaleString('id-ID')}`;
+
+                            return (
+                                <div style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    background: 'rgba(14, 165, 233, 0.08)',
+                                    border: '1px solid rgba(14, 165, 233, 0.3)',
+                                    marginBottom: '1.25rem',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    flexWrap: 'wrap',
+                                    gap: '0.75rem'
+                                }}>
+                                    <div>
+                                        <div style={{ fontWeight: 700, color: '#0369a1', fontSize: '0.875rem' }}>
+                                            Simulasi: tarif Rp 10.000/jam, lembur 1 jam 10 menit
+                                        </div>
+                                        <div style={{ fontSize: '0.8rem', color: '#075985', marginTop: '0.2rem' }}>
+                                            {explanation}
+                                        </div>
+                                    </div>
+                                    <div style={{ textAlign: 'right' }}>
+                                        <div style={{ fontSize: '0.75rem', color: '#075985' }}>Nilai lembur:</div>
+                                        <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0369a1' }}>
+                                            Rp {amount.toLocaleString('id-ID')}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        <div style={{
+                            padding: '1rem',
+                            borderRadius: 'var(--radius-md, 8px)',
+                            background: 'rgba(245, 158, 11, 0.08)',
+                            border: '1px solid rgba(245, 158, 11, 0.3)',
+                            marginBottom: '1.25rem'
+                        }}>
+                            <div style={{ fontWeight: 700, color: '#b45309', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
+                                Simulasi durasi lembur
+                            </div>
+                            <div style={{ fontSize: '0.8rem', color: '#92400e', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                <div>
+                                    {overtimeDurationMode === 'attendance'
+                                        ? 'Lembur setelah shift 17:00–20:00, pulang 18:30 → dihitung 1 jam 30 menit.'
+                                        : 'Lembur setelah shift 17:00–20:00, pulang 18:30 → tetap dihitung 3 jam.'}
+                                </div>
+                                <div>
+                                    {overtimeDurationMode === 'attendance'
+                                        ? 'Lembur sebelum shift 06:00–08:00, masuk 06:45 → dihitung 1 jam 15 menit.'
+                                        : 'Lembur sebelum shift 06:00–08:00, masuk 06:45 → tetap dihitung 2 jam.'}
+                                </div>
+                                <div>
+                                    Lembur sebelum shift 06:00–08:00, masuk 05:00 → tetap dihitung 2 jam, karena jam sebelum mulai pengajuan tidak ditambahkan.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={handleOvertimeCalcSave}
+                                disabled={overtimeCalcLoading}
+                                style={{ minWidth: '220px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                            >
+                                {overtimeCalcLoading ? (
+                                    <>
+                                        <div className="loading-spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} />
+                                        <span>Menyimpan...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Icon name="Save" size={16} inline />
+                                        <span>Simpan Hitungan Lembur</span>
                                     </>
                                 )}
                             </button>

@@ -3,6 +3,7 @@ const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission, isManagerOrAdmin } = require('../middleware/auth');
 const { notifyOvertimeSubmitted } = require('../utils/notifications');
+const { getOvertimeCalcUnit, hoursFromRange } = require('../utils/overtimeCalc');
 
 const canManage = [authenticateToken, hasPermission('admin.work_schedule')];
 
@@ -831,14 +832,8 @@ router.post('/overtime-requests', authenticateToken, async (req, res) => {
             const splNumber = await generateSplNumber(date, client, i);
             const sessionReason = sess.label ? `${reason} (${sess.label})` : reason;
 
-            let estHours = parseFloat(sess.estimated_hours);
-            if (isNaN(estHours) || estHours <= 0) {
-                const [sh, sm] = sess.overtime_start.split(':').map(Number);
-                const [eh, em] = sess.overtime_end.split(':').map(Number);
-                let diff = (eh * 60 + em) - (sh * 60 + sm);
-                if (diff < 0) diff += 1440;
-                estHours = Math.round((diff / 60) * 10) / 10;
-            }
+            const calcUnit = await getOvertimeCalcUnit(client);
+            const estHours = hoursFromRange(sess.overtime_start, sess.overtime_end, calcUnit);
 
             const result = await client.query(`
                 INSERT INTO overtime_requests (spl_number, date, shift_id, department, overtime_start, overtime_end, estimated_hours, reason, requested_by)
@@ -972,7 +967,7 @@ router.put('/overtime-requests/:id', ...canManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
-        const { date, shift_id, department, overtime_start, overtime_end, estimated_hours, reason, employee_ids } = req.body;
+        const { date, shift_id, department, overtime_start, overtime_end, reason, employee_ids } = req.body;
 
         if (!date || !overtime_start || !overtime_end || !reason) {
             return res.status(400).json({ error: 'Tanggal, jam mulai, jam selesai, dan alasan harus diisi' });
@@ -1016,7 +1011,7 @@ router.put('/overtime-requests/:id', ...canManage, async (req, res) => {
             SET date = $1, shift_id = $2, department = $3, overtime_start = $4, overtime_end = $5, 
                 estimated_hours = $6, reason = $7, updated_at = CURRENT_TIMESTAMP
             WHERE id = $8
-        `, [date, shift_id || null, department || null, overtime_start, overtime_end, estimated_hours, reason, id]);
+        `, [date, shift_id || null, department || null, overtime_start, overtime_end, hoursFromRange(overtime_start, overtime_end, await getOvertimeCalcUnit(client)), reason, id]);
 
         // Update employees if provided
         if (employee_ids && employee_ids.length > 0) {
