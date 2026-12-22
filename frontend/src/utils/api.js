@@ -465,6 +465,69 @@ export const reportsAPI = {
             });
     },
 
+    getOvertimeReport: ({ start_date, end_date, department, division, source, search } = {}) => {
+        const params = new URLSearchParams();
+        if (start_date) params.set('start_date', start_date);
+        if (end_date) params.set('end_date', end_date);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (source) params.set('source', source);
+        if (search) params.set('search', search);
+        return request(`/reports/overtime?${params}`);
+    },
+
+    exportOvertimePDF: ({ start_date, end_date, department, division, source, search } = {}) => {
+        const token = localStorage.getItem('token');
+        const params = new URLSearchParams();
+        if (start_date) params.set('start_date', start_date);
+        if (end_date) params.set('end_date', end_date);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (source) params.set('source', source);
+        if (search) params.set('search', search);
+        const url = `${API_BASE}/reports/export/overtime/pdf?${params}`;
+        return fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+            .then(async (res) => {
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error(data.error || 'Gagal mengunduh PDF');
+                }
+                return res.blob();
+            })
+            .then((blob) => {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `laporan-lembur-${start_date || 'awal'}-to-${end_date || 'akhir'}.pdf`;
+                link.click();
+            });
+    },
+
+    exportOvertimeExcel: ({ start_date, end_date, department, division, source, search } = {}) => {
+        const token = localStorage.getItem('token');
+        const params = new URLSearchParams();
+        if (start_date) params.set('start_date', start_date);
+        if (end_date) params.set('end_date', end_date);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (source) params.set('source', source);
+        if (search) params.set('search', search);
+        const url = `${API_BASE}/reports/export/overtime/excel?${params}`;
+        return fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+            .then(async (res) => {
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error(data.error || 'Gagal mengunduh Excel');
+                }
+                return res.blob();
+            })
+            .then((blob) => {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `laporan-lembur-${start_date || 'awal'}-to-${end_date || 'akhir'}.xlsx`;
+                link.click();
+            });
+    },
+
     exportContractExcel: (parameter, department, division, search) => {
         const token = localStorage.getItem('token');
         const params = new URLSearchParams();

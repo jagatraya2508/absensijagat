@@ -2,7 +2,17 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
-const { getOvertimeCalcSettings, resolveReportHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
+const {
+    getOvertimeCalcSettings,
+    resolveReportHours,
+    formatOvertimeDuration,
+    getAttendanceWindow,
+    resolveSplHours,
+    calcOvertimeAmount,
+    minutesFromHours,
+    roundHours,
+    hoursFromRange
+} = require('../utils/overtimeCalc');
 const requireReportPermission = hasPermission('admin.reports');
 
 function canViewReports(req, res, next) {
@@ -2012,6 +2022,439 @@ router.get('/export/contracts/excel', authenticateToken, canViewReports, async (
     } catch (error) {
         console.error('Export Contract Excel error:', error);
         res.status(500).json({ error: 'Gagal membuat Excel laporan kontrak' });
+    }
+});
+
+function formatClock(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value).slice(0, 5);
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatRupiah(value) {
+    return `Rp ${Math.round(parseFloat(value) || 0).toLocaleString('id-ID')}`;
+}
+
+function formatMinuteRate(value) {
+    return `Rp ${(parseFloat(value) || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function buildOvertimeFormula({ unit, hours, minutes, hourlyRate, multiplier, amount }) {
+    const rate = parseFloat(hourlyRate) || 0;
+    const factor = parseFloat(multiplier);
+    const safeFactor = Number.isFinite(factor) ? factor : 1;
+    if (unit === 'per_minute') {
+        const perMinute = (rate / 60) * safeFactor;
+        return `${minutes} menit × (${formatRupiah(rate)} ÷ 60)${safeFactor !== 1 ? ` × ${safeFactor}` : ''} = ${formatRupiah(amount)} (tarif/menit ${formatMinuteRate(perMinute)})`;
+    }
+    return `${hours} jam × ${formatRupiah(rate)}${safeFactor !== 1 ? ` × ${safeFactor}` : ''} = ${formatRupiah(amount)}`;
+}
+
+async function fetchOvertimeReport({ start, end, department, division, search, source = 'all' }) {
+    const { unit, durationMode } = await getOvertimeCalcSettings();
+    const params = [start, end];
+    let filterSql = '';
+    if (department) {
+        params.push(department);
+        filterSql += ` AND COALESCE(ed.department, '') = $${params.length}`;
+    }
+    if (division) {
+        params.push(division);
+        filterSql += ` AND COALESCE(ed.division, '') = $${params.length}`;
+    }
+    if (search) {
+        params.push(`%${search}%`);
+        filterSql += ` AND (u.name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length})`;
+    }
+
+    const records = [];
+    const attendanceCache = new Map();
+
+    async function attendanceFor(userId, dateValue) {
+        const key = `${userId}|${dateOnly(dateValue)}`;
+        if (!attendanceCache.has(key)) {
+            attendanceCache.set(key, await getAttendanceWindow(pool, userId, dateValue));
+        }
+        return attendanceCache.get(key);
+    }
+
+    if (source !== 'record') {
+        const splResult = await pool.query(`
+            SELECT
+                u.id AS user_id,
+                u.employee_id,
+                u.name,
+                COALESCE(ed.department, '') AS department,
+                COALESCE(ed.division, '') AS division,
+                COALESCE(ed.overtime_rate, 50000) AS overtime_rate,
+                otr.id AS request_id,
+                otr.spl_number,
+                otr.date,
+                otr.overtime_start,
+                otr.overtime_end,
+                otr.estimated_hours,
+                otr.reason,
+                otr.status,
+                ore.actual_hours,
+                COALESCE(rl.rate_multiplier, 1.5) AS rate_multiplier,
+                ws.name AS shift_name,
+                ws.start_time AS shift_start,
+                ws.end_time AS shift_end
+            FROM overtime_request_employees ore
+            JOIN overtime_requests otr ON otr.id = ore.overtime_request_id
+            JOIN users u ON u.id = ore.user_id
+            LEFT JOIN LATERAL (
+                SELECT department, division, overtime_rate
+                FROM employee_details
+                WHERE user_id = u.id
+                ORDER BY id DESC
+                LIMIT 1
+            ) ed ON true
+            LEFT JOIN work_shifts ws ON ws.id = otr.shift_id
+            LEFT JOIN overtime_rules rl ON rl.schedule_type_id = ws.schedule_type_id
+            WHERE otr.date >= $1::date
+              AND otr.date <= $2::date
+              AND otr.status IN ('approved', 'completed')
+              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              ${filterSql}
+            ORDER BY otr.date, u.name, otr.overtime_start
+        `, params);
+
+        for (const row of splResult.rows) {
+            const attendance = await attendanceFor(row.user_id, row.date);
+            const requestedHours = hoursFromRange(row.overtime_start, row.overtime_end, unit);
+            const billedHours = resolveSplHours({
+                actualHours: row.actual_hours,
+                estimatedHours: row.estimated_hours,
+                start: row.overtime_start,
+                end: row.overtime_end,
+                unit,
+                durationMode,
+                date: row.date,
+                checkIn: attendance.checkIn,
+                checkOut: attendance.checkOut
+            });
+            const billedMinutes = minutesFromHours(billedHours);
+            const hourlyRate = parseFloat(row.overtime_rate) || 50000;
+            const multiplier = parseFloat(row.rate_multiplier) || 1.5;
+            const amount = calcOvertimeAmount(billedHours, hourlyRate, multiplier, unit);
+            const startText = String(row.overtime_start || '').slice(0, 5);
+            const endText = String(row.overtime_end || '').slice(0, 5);
+
+            records.push({
+                source: 'spl',
+                source_label: 'Pengajuan Lembur',
+                user_id: row.user_id,
+                employee_id: row.employee_id,
+                name: row.name,
+                department: row.department,
+                division: row.division,
+                date: dateOnly(row.date),
+                spl_number: row.spl_number || '-',
+                status: row.status,
+                category: computeOvertimeCategory(startText, endText, row.shift_start, row.shift_end, false) || 'Lembur',
+                shift_name: row.shift_name || '-',
+                overtime_start: startText,
+                overtime_end: endText,
+                requested_hours: requestedHours,
+                requested_duration: formatOvertimeDuration(requestedHours),
+                check_in: formatClock(attendance.checkIn),
+                check_out: formatClock(attendance.checkOut),
+                billed_hours: billedHours,
+                billed_minutes: billedMinutes,
+                billed_duration: formatOvertimeDuration(billedHours),
+                calc_unit: unit,
+                calc_unit_label: unit === 'per_minute' ? 'Per menit' : 'Per jam',
+                duration_mode: durationMode,
+                duration_mode_label: durationMode === 'attendance' ? 'Ikuti absensi' : 'Lembur penuh',
+                hourly_rate: hourlyRate,
+                rate_multiplier: multiplier,
+                effective_hourly_rate: hourlyRate * multiplier,
+                minute_rate: (hourlyRate * multiplier) / 60,
+                amount,
+                formula: buildOvertimeFormula({ unit, hours: billedHours, minutes: billedMinutes, hourlyRate, multiplier, amount }),
+                reason: row.reason || ''
+            });
+        }
+    }
+
+    if (source !== 'spl') {
+        const recResult = await pool.query(`
+            SELECT
+                o.id,
+                o.user_id,
+                o.date,
+                o.hours,
+                o.rate_per_hour,
+                o.total_amount,
+                o.description,
+                o.status,
+                u.employee_id,
+                u.name,
+                COALESCE(ed.department, '') AS department,
+                COALESCE(ed.division, '') AS division,
+                COALESCE(ed.overtime_rate, 50000) AS overtime_rate
+            FROM overtime_records o
+            JOIN users u ON u.id = o.user_id
+            LEFT JOIN LATERAL (
+                SELECT department, division, overtime_rate
+                FROM employee_details
+                WHERE user_id = u.id
+                ORDER BY id DESC
+                LIMIT 1
+            ) ed ON true
+            WHERE o.date >= $1::date
+              AND o.date <= $2::date
+              AND o.status = 'approved'
+              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              ${filterSql}
+            ORDER BY o.date, u.name
+        `, params);
+
+        for (const row of recResult.rows) {
+            const attendance = await attendanceFor(row.user_id, row.date);
+            const billedHours = roundHours(row.hours, unit);
+            const billedMinutes = minutesFromHours(billedHours);
+            const hourlyRate = parseFloat(row.rate_per_hour) || parseFloat(row.overtime_rate) || 50000;
+            const amount = unit === 'per_minute'
+                ? calcOvertimeAmount(billedHours, hourlyRate, 1, unit)
+                : (parseFloat(row.total_amount) || calcOvertimeAmount(billedHours, hourlyRate, 1, unit));
+
+            records.push({
+                source: 'record',
+                source_label: (row.description || '').includes('Lembur otomatis') ? 'Lembur Hari Libur' : 'Catatan Lembur',
+                user_id: row.user_id,
+                employee_id: row.employee_id,
+                name: row.name,
+                department: row.department,
+                division: row.division,
+                date: dateOnly(row.date),
+                spl_number: '-',
+                status: row.status,
+                category: (row.description || '').includes('Lembur otomatis') ? 'Lembur Libur' : 'Catatan Lembur',
+                shift_name: '-',
+                overtime_start: '',
+                overtime_end: '',
+                requested_hours: billedHours,
+                requested_duration: formatOvertimeDuration(billedHours),
+                check_in: formatClock(attendance.checkIn),
+                check_out: formatClock(attendance.checkOut),
+                billed_hours: billedHours,
+                billed_minutes: billedMinutes,
+                billed_duration: formatOvertimeDuration(billedHours),
+                calc_unit: unit,
+                calc_unit_label: unit === 'per_minute' ? 'Per menit' : 'Per jam',
+                duration_mode: durationMode,
+                duration_mode_label: durationMode === 'attendance' ? 'Ikuti absensi' : 'Lembur penuh',
+                hourly_rate: hourlyRate,
+                rate_multiplier: 1,
+                effective_hourly_rate: hourlyRate,
+                minute_rate: hourlyRate / 60,
+                amount,
+                formula: buildOvertimeFormula({ unit, hours: billedHours, minutes: billedMinutes, hourlyRate, multiplier: 1, amount }),
+                reason: row.description || ''
+            });
+        }
+    }
+
+    records.sort((a, b) => `${a.date}${a.name}`.localeCompare(`${b.date}${b.name}`));
+
+    const summary = {
+        total_rows: records.length,
+        total_employees: new Set(records.map((row) => row.user_id)).size,
+        total_hours: roundHours(records.reduce((sum, row) => sum + (parseFloat(row.billed_hours) || 0), 0), unit),
+        total_minutes: records.reduce((sum, row) => sum + (parseInt(row.billed_minutes, 10) || 0), 0),
+        total_amount: records.reduce((sum, row) => sum + (parseFloat(row.amount) || 0), 0),
+        calc_unit: unit,
+        calc_unit_label: unit === 'per_minute' ? 'Per menit' : 'Per jam',
+        duration_mode: durationMode,
+        duration_mode_label: durationMode === 'attendance' ? 'Ikuti jam masuk dan jam pulang' : 'Lembur penuh sesuai pengajuan'
+    };
+
+    return { start_date: start, end_date: end, summary, records };
+}
+
+function overtimeReportFilters(req) {
+    const today = new Date();
+    const fallbackStart = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
+    const fallbackEnd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
+    let start = req.query.start_date || fallbackStart;
+    let end = req.query.end_date || fallbackEnd;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+        return { error: 'Tanggal tidak valid' };
+    }
+    if (start > end) {
+        const swap = start;
+        start = end;
+        end = swap;
+    }
+    return {
+        start,
+        end,
+        department: req.query.department || '',
+        division: req.query.division || '',
+        search: req.query.search || '',
+        source: ['spl', 'record'].includes(req.query.source) ? req.query.source : 'all'
+    };
+}
+
+router.get('/overtime', authenticateToken, canViewReports, async (req, res) => {
+    try {
+        const filters = overtimeReportFilters(req);
+        if (filters.error) return res.status(400).json({ error: filters.error });
+        const data = await fetchOvertimeReport(filters);
+        res.json(data);
+    } catch (error) {
+        console.error('Get overtime report error:', error);
+        res.status(500).json({ error: 'Gagal memuat laporan lembur' });
+    }
+});
+
+router.get('/export/overtime/pdf', authenticateToken, canViewReports, async (req, res) => {
+    try {
+        const filters = overtimeReportFilters(req);
+        if (filters.error) return res.status(400).json({ error: filters.error });
+        const data = await fetchOvertimeReport(filters);
+        const doc = new PDFDocument({ margin: 28, size: 'A4', layout: 'landscape' });
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename=laporan-lembur-${filters.start}-to-${filters.end}.pdf`);
+        doc.pipe(res);
+
+        doc.fontSize(16).text('LAPORAN LEMBUR', { align: 'center' });
+        doc.fontSize(10).text(`Periode: ${filters.start} s/d ${filters.end}`, { align: 'center' });
+        doc.fontSize(9).text(`Satuan: ${data.summary.calc_unit_label}  |  Dasar durasi: ${data.summary.duration_mode_label}`, { align: 'center' });
+        doc.moveDown(0.6);
+        doc.fontSize(9).text(
+            `Baris: ${data.summary.total_rows}  |  Karyawan: ${data.summary.total_employees}  |  Durasi: ${formatOvertimeDuration(data.summary.total_hours)} (${data.summary.total_minutes} menit)  |  Nilai: ${formatRupiah(data.summary.total_amount)}`,
+            { align: 'center' }
+        );
+        doc.moveDown(0.8);
+
+        const columns = [
+            { label: 'No', x: 28, w: 22 },
+            { label: 'Nama', x: 50, w: 90 },
+            { label: 'Tanggal', x: 140, w: 58 },
+            { label: 'Jam SPL', x: 198, w: 62 },
+            { label: 'Masuk', x: 260, w: 38 },
+            { label: 'Pulang', x: 298, w: 38 },
+            { label: 'Durasi', x: 336, w: 70 },
+            { label: 'Menit', x: 406, w: 32 },
+            { label: 'Satuan', x: 438, w: 48 },
+            { label: 'Tarif/Jam', x: 486, w: 58 },
+            { label: 'Nilai', x: 544, w: 62 },
+            { label: 'Rumus', x: 606, w: 200 }
+        ];
+
+        const drawHeader = (y) => {
+            doc.font('Helvetica-Bold').fontSize(7);
+            columns.forEach((col) => doc.text(col.label, col.x, y, { width: col.w }));
+            doc.moveTo(28, y + 12).lineTo(810, y + 12).stroke();
+        };
+
+        let y = doc.y;
+        drawHeader(y);
+        y += 16;
+        doc.font('Helvetica').fontSize(7);
+
+        if (data.records.length === 0) {
+            doc.text('Tidak ada data lembur pada periode ini.', 28, y);
+        } else {
+            data.records.forEach((row, index) => {
+                if (y > 540) {
+                    doc.addPage();
+                    y = 36;
+                    drawHeader(y);
+                    y += 16;
+                    doc.font('Helvetica').fontSize(7);
+                }
+                const values = [
+                    String(index + 1),
+                    row.name || '-',
+                    row.date || '-',
+                    row.overtime_start && row.overtime_end ? `${row.overtime_start}-${row.overtime_end}` : row.source_label,
+                    row.check_in || '-',
+                    row.check_out || '-',
+                    row.billed_duration,
+                    String(row.billed_minutes),
+                    row.calc_unit_label,
+                    formatRupiah(row.hourly_rate),
+                    formatRupiah(row.amount),
+                    row.formula
+                ];
+                values.forEach((value, col) => doc.text(String(value), columns[col].x, y, { width: columns[col].w }));
+                y += 22;
+            });
+        }
+
+        doc.end();
+    } catch (error) {
+        console.error('Export overtime PDF error:', error);
+        res.status(500).json({ error: 'Gagal membuat PDF laporan lembur' });
+    }
+});
+
+router.get('/export/overtime/excel', authenticateToken, canViewReports, async (req, res) => {
+    try {
+        const filters = overtimeReportFilters(req);
+        if (filters.error) return res.status(400).json({ error: filters.error });
+        const data = await fetchOvertimeReport(filters);
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Laporan Lembur');
+
+        sheet.mergeCells('A1:Y1');
+        sheet.getCell('A1').value = 'LAPORAN LEMBUR';
+        sheet.getCell('A1').font = { bold: true, size: 14 };
+        sheet.getCell('A2').value = `Periode ${filters.start} s/d ${filters.end} | Satuan ${data.summary.calc_unit_label} | Dasar durasi ${data.summary.duration_mode_label}`;
+        sheet.getCell('A3').value = `Total durasi ${formatOvertimeDuration(data.summary.total_hours)} (${data.summary.total_minutes} menit) | Total nilai ${formatRupiah(data.summary.total_amount)}`;
+
+        const headers = [
+            'No', 'ID', 'Nama', 'Departemen', 'Divisi', 'Tanggal', 'Sumber', 'No SPL', 'Kategori',
+            'Jam Mulai', 'Jam Selesai', 'Durasi Pengajuan', 'Jam Masuk', 'Jam Pulang',
+            'Durasi Dihitung', 'Menit Dihitung', 'Satuan', 'Dasar Durasi', 'Tarif/Jam',
+            'Pengali', 'Tarif Efektif/Jam', 'Tarif/Menit', 'Nilai', 'Rumus', 'Alasan'
+        ];
+        sheet.addRow([]);
+        const headerRow = sheet.addRow(headers);
+        headerRow.font = { bold: true };
+
+        data.records.forEach((row, index) => {
+            sheet.addRow([
+                index + 1,
+                row.employee_id || '-',
+                row.name || '-',
+                row.department || '-',
+                row.division || '-',
+                row.date || '-',
+                row.source_label,
+                row.spl_number,
+                row.category,
+                row.overtime_start || '-',
+                row.overtime_end || '-',
+                row.requested_duration,
+                row.check_in || '-',
+                row.check_out || '-',
+                row.billed_duration,
+                row.billed_minutes,
+                row.calc_unit_label,
+                row.duration_mode_label,
+                row.hourly_rate,
+                row.rate_multiplier,
+                row.effective_hourly_rate,
+                Number((parseFloat(row.minute_rate) || 0).toFixed(2)),
+                row.amount,
+                row.formula,
+                row.reason || '-'
+            ]);
+        });
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename=laporan-lembur-${filters.start}-to-${filters.end}.xlsx`);
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error('Export overtime Excel error:', error);
+        res.status(500).json({ error: 'Gagal membuat Excel laporan lembur' });
     }
 });
 

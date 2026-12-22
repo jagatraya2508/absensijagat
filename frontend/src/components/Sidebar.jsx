@@ -120,6 +120,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const standardReportItems = [
         { path: '/admin/reports', icon: 'BarChart3', label: 'Laporan', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/contract-report', icon: 'FileWarning', label: 'Laporan Habis Kontrak', permissionKey: 'admin.reports', showIfManager: true },
+        { path: '/admin/overtime-report', icon: 'Clock', label: 'Laporan Lembur', permissionKey: 'admin.reports', showIfManager: true },
     ].filter(item => hasPermission(item.permissionKey) || (item.extraKeys || []).some(k => hasPermission(k)) || (item.showIfSupervisor && user?.is_supervisor) || (item.showIfManager && (user?.role === 'manager' || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin')));
 
     // Other admin items (flat)

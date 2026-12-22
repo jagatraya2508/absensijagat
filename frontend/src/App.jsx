@@ -15,6 +15,7 @@ import AdminLocations from './pages/AdminLocations';
 import AdminUsers from './pages/AdminUsers';
 import AdminReports from './pages/AdminReports';
 import AdminContractReport from './pages/AdminContractReport';
+import AdminOvertimeReport from './pages/AdminOvertimeReport';
 import AdminFaceRegistration from './pages/AdminFaceRegistration';
 import Leaves from './pages/Leaves';
 import AdminLeaves from './pages/AdminLeaves';
@@ -304,6 +305,17 @@ function AppRoutes() {
                     <ProtectedRoute permission="admin.reports" managerOrAdmin>
                         <AppLayout>
                             <AdminContractReport />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/overtime-report"
+                element={
+                    <ProtectedRoute permission="admin.reports" managerOrAdmin>
+                        <AppLayout>
+                            <AdminOvertimeReport />
                         </AppLayout>
                     </ProtectedRoute>
                 }
