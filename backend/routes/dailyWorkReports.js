@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
+const { todayInAppTz } = require('../utils/appTime');
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -467,7 +468,7 @@ router.get('/admin/all', async (req, res) => {
 router.get('/admin/stats', async (req, res) => {
     try {
         const { date } = req.query;
-        const targetDate = date || new Date().toISOString().split('T')[0];
+        const targetDate = date || todayInAppTz();
 
         let hasAccess = false;
         if (req.user.role === 'admin') {

@@ -745,7 +745,7 @@ router.get('/holiday-overtime', authenticateToken, hasPermission('admin.settings
             )`
         );
         const config = {
-            holiday_overtime_enabled: true,
+            holiday_overtime_enabled: false,
             holiday_overtime_allow_checkin: true,
             holiday_overtime_calc_mode: 'multiplier',
             holiday_overtime_rate_sunday: 2.0,
@@ -756,7 +756,7 @@ router.get('/holiday-overtime', authenticateToken, hasPermission('admin.settings
             holiday_overtime_fixed_offday: 50000
         };
         result.rows.forEach(r => {
-            if (r.key === 'holiday_overtime_enabled') config.holiday_overtime_enabled = r.value === 'true';
+            if (r.key === 'holiday_overtime_enabled') config.holiday_overtime_enabled = false;
             else if (r.key === 'holiday_overtime_allow_checkin') config.holiday_overtime_allow_checkin = r.value === 'true';
             else if (r.key === 'holiday_overtime_calc_mode') config.holiday_overtime_calc_mode = r.value || 'multiplier';
             else if (r.key === 'holiday_overtime_rate_sunday') config.holiday_overtime_rate_sunday = parseFloat(r.value) || 2.0;
@@ -797,7 +797,7 @@ router.put('/holiday-overtime', authenticateToken, hasPermission('admin.settings
 
         const calcMode = holiday_overtime_calc_mode === 'fixed' ? 'fixed' : 'multiplier';
 
-        await upsert('holiday_overtime_enabled', holiday_overtime_enabled !== false ? 'true' : 'false');
+        await upsert('holiday_overtime_enabled', 'false');
         await upsert('holiday_overtime_allow_checkin', holiday_overtime_allow_checkin !== false ? 'true' : 'false');
         await upsert('holiday_overtime_calc_mode', calcMode);
         await upsert('holiday_overtime_rate_sunday', Math.max(0.1, parseFloat(holiday_overtime_rate_sunday) || 2.0));
@@ -809,7 +809,7 @@ router.put('/holiday-overtime', authenticateToken, hasPermission('admin.settings
 
         res.json({
             message: 'Pengaturan lembur hari libur berhasil disimpan',
-            holiday_overtime_enabled: holiday_overtime_enabled !== false,
+            holiday_overtime_enabled: false,
             holiday_overtime_allow_checkin: holiday_overtime_allow_checkin !== false,
             holiday_overtime_calc_mode: calcMode,
             holiday_overtime_rate_sunday: Math.max(0.1, parseFloat(holiday_overtime_rate_sunday) || 2.0),

@@ -1,6 +1,7 @@
 import Icon from '../components/Icon';
 import { useState, useEffect } from 'react';
 import { loansAPI } from '../utils/api';
+import { todayYmd } from '../utils/appTime';
 
 export default function AdminLoans() {
     const [loans, setLoans] = useState([]);
@@ -15,13 +16,13 @@ export default function AdminLoans() {
     const [success, setSuccess] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
     const [formData, setFormData] = useState({
-        user_id: '', loan_date: new Date().toISOString().split('T')[0],
+        user_id: '', loan_date: todayYmd(),
         amount: '', installment_amount: '', total_installments: '', description: '',
         installment_period: 'monthly'
     });
     const [schedule, setSchedule] = useState([]);
     const [paymentForm, setPaymentForm] = useState({
-        amount: '', payment_date: new Date().toISOString().split('T')[0], notes: ''
+        amount: '', payment_date: todayYmd(), notes: ''
     });
 
     useEffect(() => { fetchUsers(); fetchLoans(); }, []);
@@ -47,7 +48,7 @@ export default function AdminLoans() {
 
     function openAddModal() {
         setFormData({
-            user_id: '', loan_date: new Date().toISOString().split('T')[0],
+            user_id: '', loan_date: todayYmd(),
             amount: '', installment_amount: '', total_installments: '', description: '',
             installment_period: 'monthly'
         });
@@ -115,7 +116,7 @@ export default function AdminLoans() {
         setPaymentForm({
             amount: suggested,
             periods: 1,
-            payment_date: new Date().toISOString().split('T')[0], notes: ''
+            payment_date: todayYmd(), notes: ''
         });
         setShowPaymentModal(true);
         setError('');

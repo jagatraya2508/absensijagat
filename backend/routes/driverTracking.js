@@ -7,6 +7,7 @@ const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const canReviewTracking = hasPermission('admin.driver_tracking');
 const { generateCustomerCode } = require('../utils/customerCode');
+const { todayInAppTz } = require('../utils/appTime');
 const { classifyMotion } = require('../utils/motionMode');
 
 // Configure multer for photo uploads
@@ -93,7 +94,7 @@ async function isTrackingUser(req, res, next) {
 // GET /my-today — Get driver's tracking records for today
 router.get('/my-today', authenticateToken, isTrackingUser, async (req, res) => {
     try {
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayInAppTz();
         const result = await pool.query(
             `SELECT * FROM driver_tracking 
              WHERE user_id = $1 AND tracking_date = $2

@@ -13,6 +13,8 @@ const {
     roundHours,
     hoursFromRange
 } = require('../utils/overtimeCalc');
+const { todayInAppTz, shiftDateOnly } = require('../utils/appTime');
+const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
 const requireReportPermission = hasPermission('admin.reports');
 
 function canViewReports(req, res, next) {
@@ -272,6 +274,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
             WHERE user_id = u.id
               AND date = d.day::date
               AND status = 'approved'
+              AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
             ORDER BY id DESC
             LIMIT 1
         ) ot_rec ON true
@@ -406,8 +409,8 @@ router.get('/employee/:id', authenticateToken, async (req, res) => {
             }
         }
 
-        const today = new Date().toISOString().split('T')[0];
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const today = todayInAppTz();
+        const thirtyDaysAgo = shiftDateOnly(today, -30);
 
         const result = await pool.query(
             `SELECT 
@@ -1117,7 +1120,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
         const { start_date, end_date, user_id } = req.query;
         const now = new Date();
         const targetStart = start_date || new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-        const targetEnd = end_date || now.toISOString().split('T')[0];
+        const targetEnd = end_date || todayInAppTz();
 
         const params = [targetStart, targetEnd];
         let userFilter = '';
@@ -1204,6 +1207,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
                 WHERE user_id = u.id
                   AND date = d.date::date
                   AND status = 'approved'
+                  AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
@@ -1241,7 +1245,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
         const { start_date, end_date, user_id } = req.query;
         const now = new Date();
         const targetStart = start_date || new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-        const targetEnd = end_date || now.toISOString().split('T')[0];
+        const targetEnd = end_date || todayInAppTz();
 
         const params = [targetStart, targetEnd];
         let userFilter = '';
@@ -1315,6 +1319,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
                 WHERE user_id = u.id
                   AND date = d.date::date
                   AND status = 'approved'
+                  AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
@@ -1434,7 +1439,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
         const { start_date, end_date, user_id } = req.query;
         const now = new Date();
         const targetStart = start_date || new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-        const targetEnd = end_date || now.toISOString().split('T')[0];
+        const targetEnd = end_date || todayInAppTz();
 
         const params = [targetStart, targetEnd];
         let userFilter = '';
@@ -1509,6 +1514,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
                 WHERE user_id = u.id
                   AND date = d.date::date
                   AND status = 'approved'
+                  AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
@@ -2070,6 +2076,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
 
     const records = [];
     const attendanceCache = new Map();
+    const holidaySettings = await getHolidayOvertimePaySettings(pool);
 
     async function attendanceFor(userId, dateValue) {
         const key = `${userId}|${dateOnly(dateValue)}`;
@@ -2136,8 +2143,11 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
                 checkOut: attendance.checkOut
             });
             const billedMinutes = minutesFromHours(billedHours);
-            const hourlyRate = parseFloat(row.overtime_rate) || 50000;
-            const multiplier = parseFloat(row.rate_multiplier) || 1.5;
+            const baseHourlyRate = parseFloat(row.overtime_rate) || 50000;
+            const holiday = await detectHoliday(row.user_id, dateOnly(row.date), pool);
+            const holidayPay = holidayPayForType(holiday.holidayType, baseHourlyRate, holidaySettings);
+            const hourlyRate = holidayPay.rate;
+            const multiplier = holidayPay.multiplier == null ? (parseFloat(row.rate_multiplier) || 1.5) : holidayPay.multiplier;
             const amount = calcOvertimeAmount(billedHours, hourlyRate, multiplier, unit);
             const startText = String(row.overtime_start || '').slice(0, 5);
             const endText = String(row.overtime_end || '').slice(0, 5);
@@ -2207,6 +2217,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
             WHERE o.date >= $1::date
               AND o.date <= $2::date
               AND o.status = 'approved'
+              AND COALESCE(o.description, '') NOT LIKE 'Lembur otomatis%'
               AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
               ${filterSql}
             ORDER BY o.date, u.name

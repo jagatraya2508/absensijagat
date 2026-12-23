@@ -802,7 +802,7 @@ CREATE TABLE IF NOT EXISTS payslip_layouts (
     UNIQUE (scope_type, scope_key)
 );
 INSERT INTO settings (key, value) VALUES ('face_match_percent', '60') ON CONFLICT DO NOTHING;
-INSERT INTO settings (key, value) VALUES ('holiday_overtime_enabled', 'true') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('holiday_overtime_enabled', 'false') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_allow_checkin', 'true') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_calc_mode', 'multiplier') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_rate_sunday', '2.0') ON CONFLICT DO NOTHING;

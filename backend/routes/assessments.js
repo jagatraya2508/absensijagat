@@ -119,6 +119,7 @@ router.get('/calculate/:userId', authenticateToken, canAssess, async (req, res) 
             `SELECT COUNT(DISTINCT date) as count 
              FROM overtime_records 
              WHERE user_id = $1 AND status = 'approved'
+             AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
              AND date BETWEEN $2 AND $3`,
             [userId, startDate, endDate]
         );

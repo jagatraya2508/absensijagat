@@ -3,6 +3,7 @@ import ListPagination, { slicePage } from '../components/ListPagination';
 import { useState, useEffect, useCallback } from 'react';
 import { dailyWorkReportAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { todayYmd } from '../utils/appTime';
 
 const STATUS_MAP = {
     completed: { label: 'Selesai', icon: 'CheckCircle2', color: '#10b981', bg: 'rgba(16,185,129,0.12)' },
@@ -44,8 +45,8 @@ export default function AdminDailyWorkReport() {
     const [error, setError] = useState('');
 
     // Filters
-    const [filterDateFrom, setFilterDateFrom] = useState(new Date().toISOString().split('T')[0]);
-    const [filterDateTo, setFilterDateTo] = useState(new Date().toISOString().split('T')[0]);
+    const [filterDateFrom, setFilterDateFrom] = useState(todayYmd());
+    const [filterDateTo, setFilterDateTo] = useState(todayYmd());
     const [filterStatus, setFilterStatus] = useState('');
     const [filterSearch, setFilterSearch] = useState('');
     const [page, setPage] = useState(1);
@@ -242,7 +243,7 @@ export default function AdminDailyWorkReport() {
                             style={{ flex: 1 }}
                         />
                     </div>
-                    <button className="btn btn-secondary" onClick={() => { const today = new Date().toISOString().split('T')[0]; setFilterDateFrom(today); setFilterDateTo(today); setFilterStatus(''); setFilterSearch(''); setPage(1); }} style={{ fontSize: '0.8rem' }}>
+                    <button className="btn btn-secondary" onClick={() => { const today = todayYmd(); setFilterDateFrom(today); setFilterDateTo(today); setFilterStatus(''); setFilterSearch(''); setPage(1); }} style={{ fontSize: '0.8rem' }}>
                         <Icon name="RefreshCw" size={16} inline /> Reset
                     </button>
                 </div>

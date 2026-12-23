@@ -1,10 +1,16 @@
 const { Pool } = require('pg');
+const { APP_TIMEZONE, applyAppTimezone } = require('../utils/appTime');
+
+applyAppTimezone();
+
+const timezoneOption = `-c timezone=${APP_TIMEZONE}`;
 
 // Railway provides DATABASE_URL, use it if available
 const connectionConfig = process.env.DATABASE_URL
   ? {
     connectionString: process.env.DATABASE_URL,
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+    options: timezoneOption
   }
   : {
     host: process.env.DB_HOST || 'localhost',
@@ -12,11 +18,15 @@ const connectionConfig = process.env.DATABASE_URL
     database: process.env.DB_NAME || 'absensi',
     user: process.env.DB_USER || 'postgres',
     password: process.env.DB_PASSWORD || 'sa',
+    options: timezoneOption
   };
 
 const pool = new Pool(connectionConfig);
 
-pool.on('connect', () => {
+pool.on('connect', (client) => {
+  client.query(`SET TIME ZONE '${APP_TIMEZONE}'`).catch((err) => {
+    console.warn('Failed to set DB timezone:', err.message);
+  });
   console.log('Connected to PostgreSQL database');
 });
 
@@ -471,4 +481,62 @@ async function ensurePayrollPeriodSchema() {
   `);
 }
 
-module.exports = { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema };
+async function ensureAppTimezone() {
+  await pool.query(`SET TIME ZONE '${APP_TIMEZONE}'`);
+
+  const flag = await pool.query(`SELECT value FROM settings WHERE key = 'app_timezone_wib_v1'`);
+  if (flag.rows[0]?.value === 'done') {
+    return;
+  }
+
+  const profile = await pool.query(`
+    SELECT
+      COUNT(*) FILTER (WHERE type = 'check_in' AND recorded_at::time < '02:00')::int AS checkin_before_2,
+      COUNT(*) FILTER (WHERE type = 'check_in' AND recorded_at::time >= '06:00' AND recorded_at::time < '09:00')::int AS checkin_6_to_9
+    FROM attendance_records
+  `);
+  const before2 = profile.rows[0]?.checkin_before_2 || 0;
+  const morning = profile.rows[0]?.checkin_6_to_9 || 0;
+  const looksUtc = before2 >= 20 && before2 > morning;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SET TIME ZONE '${APP_TIMEZONE}'`);
+
+    if (looksUtc) {
+      const columns = await client.query(`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND data_type = 'timestamp without time zone'
+        ORDER BY table_name, column_name
+      `);
+
+      for (const col of columns.rows) {
+        const tableName = `"${String(col.table_name).replace(/"/g, '""')}"`;
+        const columnName = `"${String(col.column_name).replace(/"/g, '""')}"`;
+        await client.query(`
+          UPDATE ${tableName}
+          SET ${columnName} = ${columnName} + INTERVAL '7 hours'
+          WHERE ${columnName} IS NOT NULL
+        `);
+      }
+      console.log('Migrated UTC attendance timestamps to Asia/Jakarta');
+    }
+
+    await client.query(`
+      INSERT INTO settings (key, value)
+      VALUES ('app_timezone_wib_v1', 'done')
+      ON CONFLICT (key) DO UPDATE SET value = 'done', updated_at = CURRENT_TIMESTAMP
+    `);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAppTimezone };

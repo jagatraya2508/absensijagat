@@ -1,9 +1,11 @@
 require('dotenv').config();
+const { applyAppTimezone } = require('./utils/appTime');
+applyAppTimezone();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
-const { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema } = require('./db');
+const { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAppTimezone } = require('./db');
 const { ensureOrgApprovalSchema } = require('./utils/leaveApproval');
 const { ensureNotificationSchema } = require('./utils/notifications');
 const { ensureSystemRoles } = require('./utils/systemRoles');
@@ -87,6 +89,11 @@ async function initDatabase() {
         const schemaPath = path.join(__dirname, 'db/schema.sql');
         const schema = fs.readFileSync(schemaPath, 'utf8');
         await pool.query(schema);
+        await ensureAppTimezone();
+        await pool.query(`
+          INSERT INTO settings (key, value) VALUES ('holiday_overtime_enabled', 'false')
+          ON CONFLICT (key) DO UPDATE SET value = 'false', updated_at = CURRENT_TIMESTAMP
+        `);
         await ensureOrgApprovalSchema(pool);
         await ensureNotificationSchema(pool);
         await ensureSystemRoles(pool);

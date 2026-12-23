@@ -164,81 +164,81 @@ export default function Dashboard() {
             {/* Status Absensi Hari Ini */}
             <div className="grid grid-2 mb-4">
                 <div className="card status-card">
-                    <div className={`status-card-icon ${todayStatus?.is_off_day ? 'primary' : todayStatus?.checked_in ? 'success' : 'warning'}`}>
-                        {todayStatus?.is_off_day ? <Icon name="Palmtree" size={22} /> : todayStatus?.checked_in ? <Icon name="Check" size={22} /> : <Icon name="Circle" size={22} />}
+                    <div className={`status-card-icon ${todayStatus?.checked_in ? 'success' : 'warning'}`}>
+                        {todayStatus?.checked_in ? <Icon name="Check" size={22} /> : <Icon name="Circle" size={22} />}
                     </div>
                     <div className="status-card-content">
                         <h3>Check-in</h3>
-                        <p>{todayStatus?.is_off_day ? 'OFF' : todayStatus?.check_in ? formatTime(todayStatus.check_in.recorded_at) : 'Belum'}</p>
+                        <p>{todayStatus?.check_in ? formatTime(todayStatus.check_in.recorded_at) : 'Belum'}</p>
                     </div>
                 </div>
 
                 <div className="card status-card">
-                    <div className={`status-card-icon ${todayStatus?.is_off_day ? 'primary' : todayStatus?.checked_out ? 'success' : 'warning'}`}>
-                        {todayStatus?.is_off_day ? <Icon name="Palmtree" size={22} /> : todayStatus?.checked_out ? <Icon name="Check" size={22} /> : <Icon name="Circle" size={22} />}
+                    <div className={`status-card-icon ${todayStatus?.checked_out ? 'success' : 'warning'}`}>
+                        {todayStatus?.checked_out ? <Icon name="Check" size={22} /> : <Icon name="Circle" size={22} />}
                     </div>
                     <div className="status-card-content">
                         <h3>Check-out</h3>
-                        <p>{todayStatus?.is_off_day ? 'OFF' : todayStatus?.check_out ? formatTime(todayStatus.check_out.recorded_at) : 'Belum'}</p>
+                        <p>{todayStatus?.check_out ? formatTime(todayStatus.check_out.recorded_at) : 'Belum'}</p>
                     </div>
                 </div>
             </div>
 
             {/* Attendance Buttons - Compact & Side by Side */}
-            <div className="attendance-action-grid gap-3 mb-4">
-                {todayStatus?.is_off_day ? (
-                    <div
-                        style={{
-                            gridColumn: '1 / -1',
-                            background: 'rgba(99, 102, 241, 0.15)',
-                            border: '1px solid rgba(99, 102, 241, 0.4)',
-                            borderRadius: 'var(--radius-lg)',
-                            padding: '1.25rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '0.75rem'
-                        }}
-                    >
-                        <span style={{ fontSize: '1.8rem' }}><Icon name="Palmtree" size={16} inline /></span>
-                        <div>
-                            <div style={{ fontWeight: 700, fontSize: '1.1rem', color: 'var(--theme-primary)' }}>Hari Ini Libur</div>
-                            <div style={{ fontSize: '0.85rem', color: 'var(--gray-700)' }}>Absensi tidak diperlukan hari ini</div>
+            {(todayStatus?.is_holiday || todayStatus?.is_off_day) && (
+                <div
+                    style={{
+                        background: 'rgba(99, 102, 241, 0.15)',
+                        border: '1px solid rgba(99, 102, 241, 0.4)',
+                        borderRadius: 'var(--radius-lg)',
+                        padding: '1rem 1.25rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        marginBottom: '1rem'
+                    }}
+                >
+                    <span style={{ fontSize: '1.8rem' }}><Icon name="Palmtree" size={16} inline /></span>
+                    <div>
+                        <div style={{ fontWeight: 700, fontSize: '1.1rem', color: 'var(--theme-primary)' }}>
+                            Hari Ini Libur{todayStatus?.holiday_name ? ` · ${todayStatus.holiday_name}` : ''}
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--gray-700)' }}>
+                            Absensi tetap bisa dilakukan. Lembur hanya terhitung jika ada pengajuan yang disetujui.
                         </div>
                     </div>
-                ) : (
-                    <>
-                        <Link
-                            to="/attendance?type=check-in"
-                            className={`btn-attendance-compact ${todayStatus?.checked_in ? 'disabled' : 'primary'}`}
-                            style={{ pointerEvents: todayStatus?.checked_in ? 'none' : 'auto' }}
-                        >
-                            <div className="icon-wrapper">
-                                <span className="icon"><Icon name="Download" size={16} inline /></span>
-                            </div>
-                            <div className="text-wrapper">
-                                <span className="label">Check-in</span>
-                                <span className="sub-label">{todayStatus?.checked_in ? 'Sudah Absen' : 'Masuk Kerja'}</span>
-                            </div>
-                            {todayStatus?.checked_in && <div className="status-badge"><Icon name="Check" size={16} inline /></div>}
-                        </Link>
+                </div>
+            )}
+            <div className="attendance-action-grid gap-3 mb-4">
+                <Link
+                    to="/attendance?type=check-in"
+                    className={`btn-attendance-compact ${todayStatus?.checked_in ? 'disabled' : 'primary'}`}
+                    style={{ pointerEvents: todayStatus?.checked_in ? 'none' : 'auto' }}
+                >
+                    <div className="icon-wrapper">
+                        <span className="icon"><Icon name="Download" size={16} inline /></span>
+                    </div>
+                    <div className="text-wrapper">
+                        <span className="label">Check-in</span>
+                        <span className="sub-label">{todayStatus?.checked_in ? 'Sudah Absen' : 'Masuk Kerja'}</span>
+                    </div>
+                    {todayStatus?.checked_in && <div className="status-badge"><Icon name="Check" size={16} inline /></div>}
+                </Link>
 
-                        <Link
-                            to="/attendance?type=check-out"
-                            className={`btn-attendance-compact ${(!todayStatus?.checked_in || todayStatus?.checked_out) ? 'disabled' : 'danger'}`}
-                            style={{ pointerEvents: (!todayStatus?.checked_in || todayStatus?.checked_out) ? 'none' : 'auto' }}
-                        >
-                            <div className="icon-wrapper">
-                                <span className="icon"><Icon name="Upload" size={16} inline /></span>
-                            </div>
-                            <div className="text-wrapper">
-                                <span className="label">Check-out</span>
-                                <span className="sub-label">{todayStatus?.checked_out ? 'Sudah Absen' : 'Pulang Kerja'}</span>
-                            </div>
-                            {todayStatus?.checked_out && <div className="status-badge"><Icon name="Check" size={16} inline /></div>}
-                        </Link>
-                    </>
-                )}
+                <Link
+                    to="/attendance?type=check-out"
+                    className={`btn-attendance-compact ${(!todayStatus?.checked_in || todayStatus?.checked_out) ? 'disabled' : 'danger'}`}
+                    style={{ pointerEvents: (!todayStatus?.checked_in || todayStatus?.checked_out) ? 'none' : 'auto' }}
+                >
+                    <div className="icon-wrapper">
+                        <span className="icon"><Icon name="Upload" size={16} inline /></span>
+                    </div>
+                    <div className="text-wrapper">
+                        <span className="label">Check-out</span>
+                        <span className="sub-label">{todayStatus?.checked_out ? 'Sudah Absen' : 'Pulang Kerja'}</span>
+                    </div>
+                    {todayStatus?.checked_out && <div className="status-badge"><Icon name="Check" size={16} inline /></div>}
+                </Link>
             </div>
 
             {/* Riwayat Absensi Terbaru — 5 hari kerja dari tanggal kerja terakhir */}

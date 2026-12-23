@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
 import { hoursFromRange, formatOvertimeDuration, formatOvertimeEstimate } from '../utils/overtimeCalc';
-import { settingsAPI } from '../utils/api';
+import { settingsAPI, attendanceAPI } from '../utils/api';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -41,6 +41,8 @@ export default function Overtime() {
     const EMP_PAGE_SIZE = 8;
     const [empPage, setEmpPage] = useState(1);
     const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
+    const [isHolidayDate, setIsHolidayDate] = useState(false);
+    const [holidayName, setHolidayName] = useState('');
 
     const fetchRequests = useCallback(async () => {
         setLoading(true);
@@ -106,6 +108,32 @@ export default function Overtime() {
         return () => window.removeEventListener('afterprint', afterPrint);
     }, [fetchRequests, fetchAllShifts, fetchDepartments, fetchEmployees]);
 
+    useEffect(() => {
+        let cancelled = false;
+        async function loadHoliday() {
+            if (!otForm.date) {
+                setIsHolidayDate(false);
+                setHolidayName('');
+                return;
+            }
+            try {
+                const holidayUserId = isAdmin && otForm.employee_ids[0] ? otForm.employee_ids[0] : undefined;
+                const info = await attendanceAPI.getDayInfo(otForm.date, holidayUserId);
+                if (!cancelled) {
+                    setIsHolidayDate(!!info?.is_holiday);
+                    setHolidayName(info?.holiday_name || '');
+                }
+            } catch (_) {
+                if (!cancelled) {
+                    setIsHolidayDate(false);
+                    setHolidayName('');
+                }
+            }
+        }
+        loadHoliday();
+        return () => { cancelled = true; };
+    }, [otForm.date, otForm.employee_ids, isAdmin]);
+
     function openModal() {
         setEditingId(null);
         setOtMode('single');
@@ -153,7 +181,7 @@ export default function Overtime() {
                 if (!dualBefore.start || !dualBefore.end || !dualAfter.start || !dualAfter.end) {
                     throw new Error('Harap lengkapi jam lembur Sebelum Shift dan Sesudah Shift');
                 }
-                if (isDualBeforeOverlap || isDualAfterOverlap) {
+                if (!isHolidayDate && (isDualBeforeOverlap || isDualAfterOverlap)) {
                     throw new Error('Jam lembur bertabrakan dengan jam shift kerja');
                 }
                 body = {
@@ -361,13 +389,13 @@ export default function Overtime() {
     const statusLabels = { pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak', completed: 'Selesai' };
 
     const selectedShift = allShifts.find(s => String(s.id) === String(otForm.shift_id));
-    const isOverlap = selectedShift ? checkShiftOvertimeOverlap(otForm.overtime_start, otForm.overtime_end, selectedShift.start_time, selectedShift.end_time) : false;
+    const isOverlap = selectedShift && !isHolidayDate ? checkShiftOvertimeOverlap(otForm.overtime_start, otForm.overtime_end, selectedShift.start_time, selectedShift.end_time) : false;
     const currentCategory = selectedShift ? getOvertimeCategory(otForm.overtime_start, otForm.overtime_end, selectedShift.start_time, selectedShift.end_time) : (otForm.overtime_start && otForm.overtime_end ? 'Lembur Bebas' : '');
 
-    const isDualBeforeOverlap = selectedShift && dualBefore.start && dualBefore.end
+    const isDualBeforeOverlap = selectedShift && !isHolidayDate && dualBefore.start && dualBefore.end
         ? checkShiftOvertimeOverlap(dualBefore.start, dualBefore.end, selectedShift.start_time, selectedShift.end_time)
         : false;
-    const isDualAfterOverlap = selectedShift && dualAfter.start && dualAfter.end
+    const isDualAfterOverlap = selectedShift && !isHolidayDate && dualAfter.start && dualAfter.end
         ? checkShiftOvertimeOverlap(dualAfter.start, dualAfter.end, selectedShift.start_time, selectedShift.end_time)
         : false;
 
@@ -560,6 +588,11 @@ export default function Overtime() {
                                     <label className="form-label">Tanggal Lembur *</label>
                                     <input type="date" className="form-input" value={otForm.date}
                                         onChange={e => setOtForm(f => ({ ...f, date: e.target.value }))} />
+                                    {isHolidayDate && (
+                                        <div style={{ fontSize: '0.8rem', color: 'var(--gray-600)', marginTop: '0.35rem' }}>
+                                            {holidayName || 'Hari libur'}: jam lembur boleh mencakup jam kerja. Lembur tetap harus diajukan dan disetujui.
+                                        </div>
+                                    )}
                                 </div>
                                 {isAdmin && (
                                     <div className="form-group">

@@ -1,6 +1,7 @@
 import Icon from './Icon';
 import { useState, useEffect } from 'react';
 import { scheduleAPI } from '../utils/api';
+import { todayYmd } from '../utils/appTime';
 
 export default function OffDayManager({ onClose, isPage = false }) {
     const [offDays, setOffDays] = useState([]);
@@ -70,7 +71,7 @@ export default function OffDayManager({ onClose, isPage = false }) {
                         style={{ fontSize: '1.05rem', padding: '0.85rem 1rem', flex: 1 }}
                         value={newOffDate}
                         onChange={(e) => setNewOffDate(e.target.value)}
-                        min={new Date().toISOString().split('T')[0]}
+                        min={todayYmd()}
                     />
                     <button
                         className="btn btn-primary"

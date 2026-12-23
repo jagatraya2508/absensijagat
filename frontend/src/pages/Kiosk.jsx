@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { faceAPI, attendanceAPI, leavesAPI } from '../utils/api';
 import useFaceApi from '../hooks/useFaceApi';
 import Icon from '../components/Icon';
+import { todayYmd } from '../utils/appTime';
 
 const LEAVE_TYPES = {
     late: { label: 'Izin Terlambat', icon: 'Clock' },
@@ -14,7 +15,7 @@ const LEAVE_TYPES = {
     change_off: { label: 'Tukar Libur', icon: 'RefreshCw' },
 };
 
-const todayStr = () => new Date().toISOString().split('T')[0];
+const todayStr = () => todayYmd();
 
 export default function Kiosk() {
     const { companyName } = useSettings();

@@ -6,6 +6,7 @@ const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const { buildSlipSections, resolvePayslipLayout } = require('../utils/payslipFields');
 const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
+const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
 const canManagePayroll = hasPermission('admin.payroll');
 
 async function weeksWorkedInMonth(client, userId, year, month) {
@@ -207,6 +208,7 @@ function getPTKP(taxStatus) {
 // Amount follows overtime_calc_unit: per hour uses tarif/jam, per minute uses tarif/jam ÷ 60.
 async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyRate) {
     const { unit: calcUnit, durationMode } = await getOvertimeCalcSettings(client);
+    const holidaySettings = await getHolidayOvertimePaySettings(client);
     const records = await client.query(`
         SELECT hours, total_amount, rate_per_hour
         FROM overtime_records
@@ -214,6 +216,7 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
           AND status = 'approved'
           AND date >= $2::date
           AND date < $3::date
+          AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
     `, [userId, rangeStart, rangeEnd]);
 
     const requests = await client.query(`
@@ -271,7 +274,15 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
             checkOut
         });
         hours += splHours;
-        amount += calcOvertimeAmount(splHours, hourlyRate, row.rate_multiplier, calcUnit);
+        const dateKey = String(row.date).slice(0, 10);
+        const holiday = await detectHoliday(userId, dateKey, client);
+        const holidayPay = holidayPayForType(holiday.holidayType, hourlyRate, holidaySettings);
+        amount += calcOvertimeAmount(
+            splHours,
+            holidayPay.rate,
+            holidayPay.multiplier == null ? row.rate_multiplier : holidayPay.multiplier,
+            calcUnit
+        );
     }
 
     return {

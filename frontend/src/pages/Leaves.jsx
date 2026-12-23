@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { leavesAPI } from '../utils/api';
 import ApprovalTimeline from '../components/ApprovalTimeline';
 import Icon from '../components/Icon';
+import { todayYmd } from '../utils/appTime';
 
 export default function Leaves() {
     const [requests, setRequests] = useState([]);
@@ -16,8 +17,8 @@ export default function Leaves() {
     const [isHourly, setIsHourly] = useState(false);
     const [startTime, setStartTime] = useState('08:00');
     const [endTime, setEndTime] = useState('12:00');
-    const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-    const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(todayYmd());
+    const [endDate, setEndDate] = useState(todayYmd());
     const [replacementDate, setReplacementDate] = useState('');
     const [reason, setReason] = useState('');
     const [attachment, setAttachment] = useState(null);
@@ -89,8 +90,8 @@ export default function Leaves() {
             // Reset form
             setType('late');
             setIsHourly(false);
-            setStartDate(new Date().toISOString().split('T')[0]);
-            setEndDate(new Date().toISOString().split('T')[0]);
+            setStartDate(todayYmd());
+            setEndDate(todayYmd());
             setStartTime('08:00');
             setEndTime('12:00');
             setReplacementDate('');

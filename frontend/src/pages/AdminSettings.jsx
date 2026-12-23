@@ -331,7 +331,7 @@ export default function AdminSettings() {
 
     // Holiday Overtime Settings state
     const [holidayOtSettings, setHolidayOtSettings] = useState({
-        holiday_overtime_enabled: true,
+        holiday_overtime_enabled: false,
         holiday_overtime_allow_checkin: true,
         holiday_overtime_calc_mode: 'multiplier',
         holiday_overtime_rate_sunday: 2.0,
@@ -605,7 +605,7 @@ export default function AdminSettings() {
             const data = await settingsAPI.getHolidayOvertime();
             if (data) {
                 setHolidayOtSettings({
-                    holiday_overtime_enabled: data.holiday_overtime_enabled !== false,
+                    holiday_overtime_enabled: false,
                     holiday_overtime_allow_checkin: data.holiday_overtime_allow_checkin !== false,
                     holiday_overtime_calc_mode: data.holiday_overtime_calc_mode || 'multiplier',
                     holiday_overtime_rate_sunday: data.holiday_overtime_rate_sunday !== undefined ? data.holiday_overtime_rate_sunday : 2.0,
@@ -2837,14 +2837,14 @@ export default function AdminSettings() {
                     <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
                         <div>
                             <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Icon name="CalendarCheck" size={18} inline /> Lembur Otomatis Hari Libur & Tanggal Merah
+                                <Icon name="CalendarCheck" size={18} inline /> Lembur Hari Libur & Tanggal Merah
                             </h2>
                             <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', marginTop: '0.25rem', marginBottom: 0 }}>
-                                Otomatis hitung dan catat jam kerja sebagai lembur yang disetujui saat karyawan absen di Hari Minggu, Hari Libur Nasional, atau Hari Libur Kerja (Off Day)
+                                Lembur di Hari Minggu, Hari Libur Nasional, atau Off Day hanya terhitung jika ada pengajuan yang disetujui
                             </p>
                         </div>
-                        <span className={`badge ${holidayOtSettings.holiday_overtime_enabled ? 'badge-success' : 'badge-secondary'}`} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
-                            {holidayOtSettings.holiday_overtime_enabled ? '● Lembur Otomatis Aktif' : '○ Nonaktif'}
+                        <span className="badge badge-secondary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                            Wajib Pengajuan
                         </span>
                     </div>
 
@@ -2869,7 +2869,7 @@ export default function AdminSettings() {
                         }}>
                             <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>ℹ️</span>
                             <div style={{ fontSize: '0.875rem', color: 'var(--gray-700, #334155)', lineHeight: 1.5 }}>
-                                <strong>Cara Kerja:</strong> Saat karyawan melakukan Check-In di hari libur, sistem menandai kehadiran sebagai lembur libur. Saat Check-Out, sistem secara otomatis menghitung durasi jam kerja, mengalikan dengan tarif lembur libur yang dikonfigurasi di bawah, dan mencatatkannya ke <strong>Catatan Lembur (Overtime Records)</strong> dengan status <em>Disetujui (Approved)</em> sehingga langsung terhitung di rekap penggajian (Payroll).
+                                <strong>Cara Kerja:</strong> Karyawan tetap bisa absen di hari libur. Jam kerja hari libur tidak otomatis menjadi lembur. Lembur hari libur hanya masuk payroll jika ada pengajuan yang disetujui.
                             </div>
                         </div>
 
@@ -2880,39 +2880,7 @@ export default function AdminSettings() {
                             gap: '1rem',
                             marginBottom: '1.5rem'
                         }}>
-                            {/* Toggle 1: Enable Auto Overtime */}
-                            <div style={{
-                                padding: '1rem',
-                                borderRadius: 'var(--radius-md, 8px)',
-                                border: `1.5px solid ${holidayOtSettings.holiday_overtime_enabled ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
-                                background: holidayOtSettings.holiday_overtime_enabled ? 'rgba(79, 70, 229, 0.04)' : '#fff',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: '1rem'
-                            }}>
-                                <div>
-                                    <div style={{ fontWeight: 600, color: 'var(--gray-800)', fontSize: '0.925rem' }}>
-                                        Hitung Lembur Otomatis
-                                    </div>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', marginTop: '0.2rem' }}>
-                                        Otomatis catat kehadiran hari libur ke data lembur
-                                    </div>
-                                </div>
-                                <label className="switch" style={{ margin: 0, flexShrink: 0 }}>
-                                    <input
-                                        type="checkbox"
-                                        checked={holidayOtSettings.holiday_overtime_enabled}
-                                        onChange={(e) => setHolidayOtSettings(prev => ({
-                                            ...prev,
-                                            holiday_overtime_enabled: e.target.checked
-                                        }))}
-                                    />
-                                    <span className="slider round"></span>
-                                </label>
-                            </div>
-
-                            {/* Toggle 2: Allow Check-in on Holidays */}
+                            {/* Allow Check-in on Holidays */}
                             <div style={{
                                 padding: '1rem',
                                 borderRadius: 'var(--radius-md, 8px)',
@@ -2950,6 +2918,9 @@ export default function AdminSettings() {
                             <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--gray-700)', marginBottom: '0.5rem' }}>
                                 Metode Nilai / Tarif Lembur Hari Libur
                             </label>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--gray-500)', marginTop: 0, marginBottom: '0.75rem' }}>
+                                Tarif ini dipakai saat pengajuan lembur hari libur disetujui. Tanpa pengajuan, jam kerja hari libur tidak dihitung lembur.
+                            </p>
                             <div style={{
                                 display: 'grid',
                                 gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',

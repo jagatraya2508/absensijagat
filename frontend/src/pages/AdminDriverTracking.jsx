@@ -6,6 +6,7 @@ import 'leaflet/dist/leaflet.css';
 import { getTrackingTypeMeta, TRACKING_TYPES } from '../utils/tracking';
 import LiveTrackingMap from '../components/LiveTrackingMap';
 import Icon from '../components/Icon';
+import { todayYmd } from '../utils/appTime';
 
 // Fix default marker icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -36,8 +37,8 @@ export default function AdminDriverTracking() {
 
     // Filters
     const [selectedDriver, setSelectedDriver] = useState('');
-    const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-    const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(todayYmd());
+    const [endDate, setEndDate] = useState(todayYmd());
     const [statusFilter, setStatusFilter] = useState('');
     const [typeFilter, setTypeFilter] = useState('');
     const [viewMode, setViewMode] = useState('live');
@@ -142,7 +143,7 @@ export default function AdminDriverTracking() {
     }
 
     // Stats
-    const totalToday = records.filter(r => r.tracking_date === new Date().toISOString().split('T')[0]).length;
+    const totalToday = records.filter(r => r.tracking_date === todayYmd()).length;
     const totalActive = records.filter(r => r.status === 'checked_in').length;
     const totalCompleted = records.filter(r => r.status === 'completed').length;
 

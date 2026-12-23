@@ -236,6 +236,14 @@ export const attendanceAPI = {
 
     getToday: () => request('/attendance/today'),
 
+    getDayInfo: (date, userId) => {
+        const params = new URLSearchParams();
+        if (date) params.set('date', date);
+        if (userId) params.set('user_id', userId);
+        const query = params.toString();
+        return request(`/attendance/day-info${query ? `?${query}` : ''}`);
+    },
+
     getHistory: (params = {}) => {
         const query = new URLSearchParams(params).toString();
         return request(`/attendance/history?${query}`);

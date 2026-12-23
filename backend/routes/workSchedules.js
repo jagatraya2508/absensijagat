@@ -4,6 +4,7 @@ const { pool } = require('../db');
 const { authenticateToken, hasPermission, isManagerOrAdmin } = require('../middleware/auth');
 const { notifyOvertimeSubmitted } = require('../utils/notifications');
 const { getOvertimeCalcUnit, hoursFromRange } = require('../utils/overtimeCalc');
+const { isHolidayDate } = require('../utils/holiday');
 
 const canManage = [authenticateToken, hasPermission('admin.work_schedule')];
 
@@ -814,7 +815,8 @@ router.post('/overtime-requests', authenticateToken, async (req, res) => {
             if (!sess.overtime_start || !sess.overtime_end) {
                 return res.status(400).json({ error: 'Jam mulai dan jam selesai untuk setiap sesi lembur harus diisi' });
             }
-            if (shiftToCheck) {
+            const holidayWork = await isHolidayDate(employee_ids[0], date);
+            if (shiftToCheck && !holidayWork) {
                 if (checkShiftOvertimeOverlap(sess.overtime_start, sess.overtime_end, shiftToCheck.start_time, shiftToCheck.end_time)) {
                     return res.status(400).json({
                         error: `Jam lembur ${sess.label ? `(${sess.label}) ` : ''}(${String(sess.overtime_start).substring(0, 5)} - ${String(sess.overtime_end).substring(0, 5)}) bertabrakan dengan jam kerja reguler shift ${shiftToCheck.name} (${String(shiftToCheck.start_time).substring(0, 5)} - ${String(shiftToCheck.end_time).substring(0, 5)}). Lembur harus dilakukan sebelum shift dimulai atau setelah shift selesai.`
@@ -988,7 +990,9 @@ router.put('/overtime-requests/:id', ...canManage, async (req, res) => {
             if (assignRes.rows.length > 0) shiftToCheck = assignRes.rows[0];
         }
 
-        if (shiftToCheck) {
+        const holidayUserId = (employee_ids && employee_ids[0]) || req.user.id;
+        const holidayWork = await isHolidayDate(holidayUserId, date);
+        if (shiftToCheck && !holidayWork) {
             if (checkShiftOvertimeOverlap(overtime_start, overtime_end, shiftToCheck.start_time, shiftToCheck.end_time)) {
                 return res.status(400).json({
                     error: `Jam lembur (${String(overtime_start).substring(0, 5)} - ${String(overtime_end).substring(0, 5)}) bertabrakan dengan jam kerja reguler shift ${shiftToCheck.name} (${String(shiftToCheck.start_time).substring(0, 5)} - ${String(shiftToCheck.end_time).substring(0, 5)}). Lembur harus dilakukan sebelum shift dimulai atau setelah shift selesai.`

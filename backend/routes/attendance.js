@@ -6,9 +6,8 @@ const fs = require('fs');
 const { pool } = require('../db');
 const { authenticateToken, isAdmin, hasPermission } = require('../middleware/auth');
 const { calculateDistance } = require('../utils/distance');
-const { getOvertimeCalcUnit, hoursFromMinutes, calcOvertimeAmount } = require('../utils/overtimeCalc');
-const Holidays = require('date-holidays');
-const hd = new Holidays('ID');
+const { todayInAppTz } = require('../utils/appTime');
+const { detectHoliday } = require('../utils/holiday');
 
 // Configure multer for photo uploads
 const storage = multer.diskStorage({
@@ -40,154 +39,11 @@ const upload = multer({
     }
 });
 
-// Helper to detect holiday for a user on a given date (YYYY-MM-DD)
-async function detectHoliday(userId, today) {
-    const todayDate = new Date(today + 'T12:00:00');
-    const dayOfWeek = todayDate.getDay();
-
-    let holidayType = null;
-    let holidayName = '';
-
-    // 1. Off Day for this user
-    const offDayCheck = await pool.query(
-        'SELECT * FROM user_off_days WHERE user_id = $1 AND off_date = $2',
-        [userId, today]
+async function canAttendOnHoliday() {
+    const holidaySettings = await pool.query(
+        `SELECT value FROM settings WHERE key = 'holiday_overtime_allow_checkin'`
     );
-    if (offDayCheck.rows.length > 0) {
-        holidayType = 'offday';
-        holidayName = 'Hari Libur Karyawan';
-    }
-
-    // 2. Sunday
-    if (dayOfWeek === 0) {
-        holidayType = 'sunday';
-        holidayName = 'Hari Minggu';
-    }
-
-    // 3. National Public Holiday (takes highest priority)
-    const natMatch = hd.isHoliday(today);
-    if (natMatch && Array.isArray(natMatch)) {
-        const pub = natMatch.find(h => h.type === 'public');
-        if (pub) {
-            holidayType = 'national';
-            holidayName = pub.name;
-        }
-    }
-
-    return { holidayType, holidayName };
-}
-
-// Helper to calculate and record automatic holiday overtime on check-out
-async function handleAutoHolidayOvertime({ userId, today, checkinRecord, checkoutTime, approverId }) {
-    if (!checkinRecord || !(checkinRecord.notes || '').includes('[LEMBUR LIBUR:')) {
-        return null;
-    }
-
-    const matchHoliday = (checkinRecord.notes || '').match(/\[LEMBUR LIBUR: (.+?)\]/);
-    const holidayName = matchHoliday ? matchHoliday[1] : 'Hari Libur';
-
-    let holidayType = 'offday';
-    if (holidayName === 'Hari Minggu') {
-        holidayType = 'sunday';
-    } else if (holidayName !== 'Hari Libur Karyawan') {
-        holidayType = 'national';
-    }
-
-    const checkInTime = new Date(checkinRecord.recorded_at);
-    const checkOutTime = new Date(checkoutTime);
-    const calcUnit = await getOvertimeCalcUnit();
-    const workedMinutes = Math.max(1, Math.round((checkOutTime - checkInTime) / (1000 * 60)));
-    const hoursWorked = calcUnit === 'per_minute'
-        ? hoursFromMinutes(workedMinutes, calcUnit)
-        : Math.max(0.1, Math.round((workedMinutes / 60) * 10) / 10);
-
-    if (hoursWorked <= 0) return null;
-
-    // Load holiday overtime settings
-    const hoSettingsRes = await pool.query(
-        `SELECT key, value FROM settings WHERE key IN (
-            'holiday_overtime_enabled',
-            'holiday_overtime_calc_mode',
-            'holiday_overtime_rate_sunday',
-            'holiday_overtime_rate_national',
-            'holiday_overtime_rate_offday',
-            'holiday_overtime_fixed_sunday',
-            'holiday_overtime_fixed_national',
-            'holiday_overtime_fixed_offday'
-        )`
-    );
-    const hoMap = {};
-    hoSettingsRes.rows.forEach(r => { hoMap[r.key] = r.value; });
-
-    if (hoMap.holiday_overtime_enabled === 'false') {
-        return null;
-    }
-
-    const calcMode = hoMap.holiday_overtime_calc_mode || 'multiplier';
-    let effectiveRate = 0;
-    let rateMultiplier = null;
-    let rateLabel = '';
-
-    if (calcMode === 'fixed') {
-        const fixedSunday = parseFloat(hoMap.holiday_overtime_fixed_sunday) || 50000;
-        const fixedNational = parseFloat(hoMap.holiday_overtime_fixed_national) || 75000;
-        const fixedOffday = parseFloat(hoMap.holiday_overtime_fixed_offday) || 50000;
-
-        effectiveRate = holidayType === 'sunday' ? fixedSunday
-            : holidayType === 'national' ? fixedNational
-            : fixedOffday;
-        rateLabel = `Rp ${effectiveRate.toLocaleString('id-ID')}/jam`;
-    } else {
-        const rateSunday = parseFloat(hoMap.holiday_overtime_rate_sunday) || 2.0;
-        const rateNational = parseFloat(hoMap.holiday_overtime_rate_national) || 3.0;
-        const rateOffday = parseFloat(hoMap.holiday_overtime_rate_offday) || 2.0;
-
-        rateMultiplier = holidayType === 'sunday' ? rateSunday
-            : holidayType === 'national' ? rateNational
-            : rateOffday;
-
-        const empDetail = await pool.query(
-            'SELECT overtime_rate FROM employee_details WHERE user_id = $1',
-            [userId]
-        );
-        const baseRate = empDetail.rows.length > 0 ? (parseFloat(empDetail.rows[0].overtime_rate) || 50000) : 50000;
-        effectiveRate = Math.round(baseRate * rateMultiplier);
-        rateLabel = `${rateMultiplier}x tarif dasar (Rp ${baseRate.toLocaleString('id-ID')}/jam)`;
-    }
-
-    const totalAmount = calcUnit === 'per_minute'
-        ? calcOvertimeAmount(hoursWorked, effectiveRate, 1, calcUnit)
-        : Math.round(hoursWorked * effectiveRate);
-    const overtimeDesc = `Lembur otomatis - ${holidayName} (${rateLabel})`;
-
-    // Check if auto overtime already recorded for this user and date
-    const existingOt = await pool.query(
-        `SELECT id FROM overtime_records WHERE user_id = $1 AND date = $2 AND description LIKE 'Lembur otomatis%'`,
-        [userId, today]
-    );
-
-    if (existingOt.rows.length > 0) {
-        await pool.query(
-            `UPDATE overtime_records SET hours = $1, rate_per_hour = $2, total_amount = $3, description = $4, status = 'approved', approved_by = $5, updated_at = CURRENT_TIMESTAMP WHERE id = $6`,
-            [hoursWorked, effectiveRate, totalAmount, overtimeDesc, approverId, existingOt.rows[0].id]
-        );
-    } else {
-        await pool.query(
-            `INSERT INTO overtime_records (user_id, date, hours, rate_per_hour, total_amount, description, status, approved_by) VALUES ($1, $2, $3, $4, $5, $6, 'approved', $7)`,
-            [userId, today, hoursWorked, effectiveRate, totalAmount, overtimeDesc, approverId]
-        );
-    }
-
-    return {
-        holiday_name: holidayName,
-        holiday_type: holidayType,
-        hours_worked: hoursWorked,
-        calc_mode: calcMode,
-        rate_multiplier: rateMultiplier,
-        effective_rate: effectiveRate,
-        rate_label: rateLabel,
-        total_amount: totalAmount
-    };
+    return holidaySettings.rows[0]?.value !== 'false';
 }
 
 // Check-in
@@ -204,26 +60,12 @@ router.post('/check-in', authenticateToken, upload.single('photo'), async (req, 
         }
 
         // Check if already checked in today
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayInAppTz();
 
-        // Detect holiday type
         const { holidayType, holidayName } = await detectHoliday(req.user.id, today);
 
-        // If it's a holiday, check if holiday overtime is enabled
-        if (holidayType) {
-            const holidaySettings = await pool.query(
-                `SELECT key, value FROM settings WHERE key IN ('holiday_overtime_enabled', 'holiday_overtime_allow_checkin')`
-            );
-            let hoEnabled = true;
-            let hoAllowCheckin = true;
-            holidaySettings.rows.forEach(r => {
-                if (r.key === 'holiday_overtime_enabled') hoEnabled = r.value === 'true';
-                if (r.key === 'holiday_overtime_allow_checkin') hoAllowCheckin = r.value === 'true';
-            });
-
-            if (!hoEnabled || !hoAllowCheckin) {
-                return res.status(400).json({ error: `Anda sedang libur hari ini (${holidayName}), tidak dapat melakukan absen.` });
-            }
+        if (holidayType && !(await canAttendOnHoliday())) {
+            return res.status(400).json({ error: `Anda sedang libur hari ini (${holidayName}), tidak dapat melakukan absen.` });
         }
 
         const existingCheckin = await pool.query(
@@ -315,10 +157,9 @@ router.post('/check-in', authenticateToken, upload.single('photo'), async (req, 
 
         const photoPath = `/uploads/attendance/${req.file.filename}`;
 
-        // Enhance notes with holiday info
         let attendanceNotes = notes || null;
         if (holidayType) {
-            const holidayPrefix = `[LEMBUR LIBUR: ${holidayName}]`;
+            const holidayPrefix = `[HARI LIBUR: ${holidayName}]`;
             attendanceNotes = attendanceNotes ? `${holidayPrefix} ${attendanceNotes}` : holidayPrefix;
         }
 
@@ -343,14 +184,13 @@ router.post('/check-in', authenticateToken, upload.single('photo'), async (req, 
             ...result.rows[0],
             location_name: nearestLocation?.name || null,
             message: holidayType
-                ? `Check-in berhasil (Lembur Hari Libur: ${holidayName})`
+                ? `Check-in berhasil (${holidayName}). Lembur hanya terhitung jika ada pengajuan yang disetujui.`
                 : 'Check-in berhasil'
         };
 
         if (holidayType) {
             responseData.holiday_type = holidayType;
             responseData.holiday_name = holidayName;
-            responseData.is_holiday_overtime = true;
         }
 
         res.status(201).json(responseData);
@@ -374,7 +214,7 @@ router.post('/check-out', authenticateToken, upload.single('photo'), async (req,
         }
 
         // Check if checked in today
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayInAppTz();
         const existingCheckin = await pool.query(
             `SELECT * FROM attendance_records 
        WHERE user_id = $1 AND type = 'check_in' 
@@ -554,35 +394,11 @@ router.post('/check-out', authenticateToken, upload.single('photo'), async (req,
             ]
         );
 
-        // Auto-create overtime record if check-in was on a holiday
-        let holidayOvertimeCreated = false;
-        let holidayOvertimeInfo = null;
-
-        if (existingCheckin.rows.length > 0) {
-            const otResult = await handleAutoHolidayOvertime({
-                userId: req.user.id,
-                today,
-                checkinRecord: existingCheckin.rows[0],
-                checkoutTime: result.rows[0].recorded_at,
-                approverId: req.user.id
-            });
-            if (otResult) {
-                holidayOvertimeCreated = true;
-                holidayOvertimeInfo = otResult;
-            }
-        }
-
         const responseData = {
             ...result.rows[0],
             location_name: nearestLocation?.name || null,
-            message: holidayOvertimeCreated
-                ? `Check-out berhasil. Lembur otomatis tercatat: ${holidayOvertimeInfo.hours_worked} jam (${holidayOvertimeInfo.rate_label})`
-                : 'Check-out berhasil'
+            message: 'Check-out berhasil'
         };
-
-        if (holidayOvertimeCreated) {
-            responseData.holiday_overtime = holidayOvertimeInfo;
-        }
 
         res.status(201).json(responseData);
     } catch (error) {
@@ -600,23 +416,12 @@ router.post('/kiosk', authenticateToken, hasPermission('admin.kiosk'), upload.si
             return res.status(400).json({ error: 'User ID tidak ditemukan' });
         }
 
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayInAppTz();
 
-        // Detect holiday type for kiosk
         const { holidayType: kioskHolidayType, holidayName: kioskHolidayName } = await detectHoliday(user_id, today);
 
-        if (kioskHolidayType) {
-            const hoSettings = await pool.query(
-                `SELECT key, value FROM settings WHERE key IN ('holiday_overtime_enabled', 'holiday_overtime_allow_checkin')`
-            );
-            let hoEnabled = true, hoAllow = true;
-            hoSettings.rows.forEach(r => {
-                if (r.key === 'holiday_overtime_enabled') hoEnabled = r.value === 'true';
-                if (r.key === 'holiday_overtime_allow_checkin') hoAllow = r.value === 'true';
-            });
-            if (!hoEnabled || !hoAllow) {
-                return res.status(400).json({ error: `Sedang libur hari ini (${kioskHolidayName}).` });
-            }
+        if (kioskHolidayType && !(await canAttendOnHoliday())) {
+            return res.status(400).json({ error: `Sedang libur hari ini (${kioskHolidayName}).` });
         }
 
         // Get user details
@@ -643,10 +448,9 @@ router.post('/kiosk', authenticateToken, hasPermission('admin.kiosk'), upload.si
         const type = hasCheckIn ? 'check_out' : 'check_in';
         const photoPath = req.file ? `/uploads/attendance/${req.file.filename}` : null;
 
-        // Build kiosk notes with holiday tag
         let kioskNotes = 'Absen via Kiosk';
         if (kioskHolidayType && type === 'check_in') {
-            kioskNotes = `[LEMBUR LIBUR: ${kioskHolidayName}] ${kioskNotes}`;
+            kioskNotes = `[HARI LIBUR: ${kioskHolidayName}] ${kioskNotes}`;
         }
 
         // Note: Kiosk mode automatically assumes valid location
@@ -658,27 +462,9 @@ router.post('/kiosk', authenticateToken, hasPermission('admin.kiosk'), upload.si
             [user_id, location_id || null, type, photoPath, kioskNotes]
         );
 
-        // Auto-create overtime for kiosk checkout on holiday
-        let kioskOvertimeMsg = '';
-        if (type === 'check_out') {
-            const checkinRow = existingRecords.rows.find(r => r.type === 'check_in');
-            if (checkinRow) {
-                const otResult = await handleAutoHolidayOvertime({
-                    userId: user_id,
-                    today,
-                    checkinRecord: checkinRow,
-                    checkoutTime: result.rows[0].recorded_at,
-                    approverId: req.user.id
-                });
-                if (otResult) {
-                    kioskOvertimeMsg = ` | Lembur ${otResult.hours_worked} jam (${otResult.rate_label})`;
-                }
-            }
-        }
-
         const kioskMsg = type === 'check_in'
-            ? (kioskHolidayType ? `Check-in berhasil untuk ${userName} (Lembur: ${kioskHolidayName})` : `Check-in berhasil untuk ${userName}`)
-            : `Check-out berhasil untuk ${userName}${kioskOvertimeMsg}`;
+            ? (kioskHolidayType ? `Check-in berhasil untuk ${userName} (${kioskHolidayName})` : `Check-in berhasil untuk ${userName}`)
+            : `Check-out berhasil untuk ${userName}`;
 
         res.status(201).json({
             ...result.rows[0],
@@ -692,10 +478,29 @@ router.post('/kiosk', authenticateToken, hasPermission('admin.kiosk'), upload.si
     }
 });
 
+router.get('/day-info', authenticateToken, async (req, res) => {
+    try {
+        const date = String(req.query.date || todayInAppTz()).slice(0, 10);
+        const userId = req.query.user_id && (req.user.role === 'admin' || req.user.role === 'super_admin' || req.user.role === 'superadmin')
+            ? req.query.user_id
+            : req.user.id;
+        const holiday = await detectHoliday(userId, date);
+        res.json({
+            date,
+            is_holiday: holiday.isHoliday,
+            holiday_type: holiday.holidayType,
+            holiday_name: holiday.holidayName || null
+        });
+    } catch (error) {
+        console.error('Get day info error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
 // Get today's attendance status
 router.get('/today', authenticateToken, async (req, res) => {
     try {
-        const today = new Date().toISOString().split('T')[0];
+        const today = todayInAppTz();
 
         const result = await pool.query(
             `SELECT ar.*, al.name as location_name 
@@ -715,13 +520,16 @@ router.get('/today', authenticateToken, async (req, res) => {
             [req.user.id, today]
         );
         const isOffDay = offDayResult.rows.length > 0;
+        const holiday = await detectHoliday(req.user.id, today);
 
         res.json({
             checked_in: !!checkIn,
             checked_out: !!checkOut,
             check_in: checkIn || null,
             check_out: checkOut || null,
-            is_off_day: isOffDay
+            is_off_day: isOffDay,
+            is_holiday: holiday.isHoliday,
+            holiday_name: holiday.holidayName || null
         });
     } catch (error) {
         console.error('Get today attendance error:', error);

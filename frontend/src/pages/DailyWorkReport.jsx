@@ -3,6 +3,7 @@ import ListPagination, { slicePage } from '../components/ListPagination';
 import { useState, useEffect, useCallback } from 'react';
 import { dailyWorkReportAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { todayYmd } from '../utils/appTime';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -37,7 +38,7 @@ const REPORT_STATUS_MAP = {
 export default function DailyWorkReport() {
     const { user } = useAuth();
     const [activeTab, setActiveTab] = useState('daily');
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(todayYmd());
     const [currentReport, setCurrentReport] = useState(null);
     const [reports, setReports] = useState([]);
     const [pendingItems, setPendingItems] = useState([]);
@@ -483,12 +484,12 @@ export default function DailyWorkReport() {
 
     function isOverdue(dueDate) {
         if (!dueDate) return false;
-        return new Date(dueDate) < new Date(new Date().toISOString().split('T')[0]);
+        return new Date(dueDate) < new Date(todayYmd());
     }
 
     function getDaysLeft(dueDate) {
         if (!dueDate) return null;
-        const diff = Math.ceil((new Date(dueDate) - new Date(new Date().toISOString().split('T')[0])) / (1000 * 60 * 60 * 24));
+        const diff = Math.ceil((new Date(dueDate) - new Date(todayYmd())) / (1000 * 60 * 60 * 24));
         return diff;
     }
 
@@ -988,7 +989,7 @@ export default function DailyWorkReport() {
                                 return Object.entries(grouped).map(([date, items]) => {
                                     const overdue = isOverdue(date);
                                     const daysLeft = getDaysLeft(date);
-                                    const isToday = date === new Date().toISOString().split('T')[0];
+                                    const isToday = date === todayYmd();
 
                                     return (
                                         <div key={date} style={{ marginBottom: 16 }}>

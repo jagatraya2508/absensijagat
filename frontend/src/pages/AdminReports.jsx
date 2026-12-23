@@ -65,8 +65,8 @@ export default function AdminReports() {
     const [dailyEnd, setDailyEnd] = useState(localToday());
     const [year, setYear] = useState(new Date().getFullYear());
     const [month, setMonth] = useState(new Date().getMonth() + 1);
-    const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
-    const [endDate, setEndDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(isoFromDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
+    const [endDate, setEndDate] = useState(isoFromDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)));
     const [report, setReport] = useState(null);
     const [loading, setLoading] = useState(false);
     const [exporting, setExporting] = useState(false);

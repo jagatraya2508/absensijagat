@@ -11,6 +11,8 @@ services:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Jakarta
+      PGTZ: Asia/Jakarta
     ports:
       # Memakai DB_PORT dari .env (contoh 5433) untuk mencegah bentrok dengan postgres lokal
       - "${DB_PORT:-5433}:5432"
@@ -36,6 +38,7 @@ services:
     environment:
       - DB_HOST=db
       - DB_PORT=5432
+      - TZ=Asia/Jakarta
     ports:
       - "${PORT:-5001}:${PORT:-5001}"
     command: sh -c "node server.js"
