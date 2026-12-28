@@ -185,7 +185,7 @@ export default function AdminReports() {
             }
         } catch (error) {
             console.error('Export PDF failed:', error);
-            alert('Gagal mengunduh PDF');
+            alert(error.message || 'Gagal mengunduh PDF');
         } finally {
             setExporting(false);
         }
@@ -205,7 +205,7 @@ export default function AdminReports() {
             }
         } catch (error) {
             console.error('Export Excel failed:', error);
-            alert('Gagal mengunduh Excel');
+            alert(error.message || 'Gagal mengunduh Excel');
         } finally {
             setExporting(false);
         }

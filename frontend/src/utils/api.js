@@ -98,6 +98,9 @@ async function downloadAuthenticatedFile(endpoint, filename) {
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
     if (!response.ok || contentType.includes('application/json') || contentType.includes('text/html')) {
         let message = 'Gagal mengunduh file';
+        if (response.status === 502 || response.status === 504) {
+            message = 'Server terlalu lama memproses file. Coba persempit rentang tanggal lalu ulangi.';
+        }
         try {
             if (contentType.includes('application/json')) {
                 const data = await response.json();
@@ -319,87 +322,33 @@ export const reportsAPI = {
 
     // Export functions - return download URLs
     exportDailyPDF: (startDate, endDate) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (startDate) params.set('start_date', startDate);
         if (endDate) params.set('end_date', endDate);
-        const url = `${API_BASE}/reports/export/daily/pdf?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-absensi-${startDate}-sd-${endDate || startDate}.pdf`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/daily/pdf?${params}`, `laporan-absensi-${startDate}-sd-${endDate || startDate}.pdf`);
     },
 
     exportDailyExcel: (startDate, endDate) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (startDate) params.set('start_date', startDate);
         if (endDate) params.set('end_date', endDate);
-        const url = `${API_BASE}/reports/export/daily/excel?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-absensi-${startDate}-sd-${endDate || startDate}.xlsx`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/daily/excel?${params}`, `laporan-absensi-${startDate}-sd-${endDate || startDate}.xlsx`);
     },
 
     exportMonthlyPDF: (year, month) => {
-        const token = localStorage.getItem('token');
-        const url = `${API_BASE}/reports/export/monthly/pdf?year=${year}&month=${month}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-bulanan-${year}-${month}.pdf`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/monthly/pdf?year=${year}&month=${month}`, `laporan-bulanan-${year}-${month}.pdf`);
     },
 
     exportMonthlyExcel: (year, month) => {
-        const token = localStorage.getItem('token');
-        const url = `${API_BASE}/reports/export/monthly/excel?year=${year}&month=${month}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-bulanan-${year}-${month}.xlsx`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/monthly/excel?year=${year}&month=${month}`, `laporan-bulanan-${year}-${month}.xlsx`);
     },
 
     exportOffPDF: (startDate, endDate) => {
-        const token = localStorage.getItem('token');
-        const url = `${API_BASE}/reports/export/off/pdf?start_date=${startDate}&end_date=${endDate}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-off-${startDate}-to-${endDate}.pdf`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/off/pdf?start_date=${startDate}&end_date=${endDate}`, `laporan-off-${startDate}-to-${endDate}.pdf`);
     },
 
     exportOffExcel: (startDate, endDate) => {
-        const token = localStorage.getItem('token');
-        const url = `${API_BASE}/reports/export/off/excel?start_date=${startDate}&end_date=${endDate}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-off-${startDate}-to-${endDate}.xlsx`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/off/excel?start_date=${startDate}&end_date=${endDate}`, `laporan-off-${startDate}-to-${endDate}.xlsx`);
     },
 
     // History report (Riwayat Absensi)
@@ -412,37 +361,19 @@ export const reportsAPI = {
     },
 
     exportHistoryPDF: (startDate, endDate, userId) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (startDate) params.set('start_date', startDate);
         if (endDate) params.set('end_date', endDate);
         if (userId && userId !== 'all') params.set('user_id', userId);
-        const url = `${API_BASE}/reports/export/history/pdf?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `riwayat-absensi-${startDate}-to-${endDate}.pdf`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/history/pdf?${params}`, `riwayat-absensi-${startDate}-to-${endDate}.pdf`);
     },
 
     exportHistoryExcel: (startDate, endDate, userId) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (startDate) params.set('start_date', startDate);
         if (endDate) params.set('end_date', endDate);
         if (userId && userId !== 'all') params.set('user_id', userId);
-        const url = `${API_BASE}/reports/export/history/excel?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `riwayat-absensi-${startDate}-to-${endDate}.xlsx`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/history/excel?${params}`, `riwayat-absensi-${startDate}-to-${endDate}.xlsx`);
     },
 
     // Contract Expiry Report
@@ -456,21 +387,12 @@ export const reportsAPI = {
     },
 
     exportContractPDF: (parameter, department, division, search) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (parameter) params.set('parameter', parameter);
         if (department) params.set('department', department);
         if (division) params.set('division', division);
         if (search) params.set('search', search);
-        const url = `${API_BASE}/reports/export/contracts/pdf?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-habis-kontrak-${parameter || '3_months'}.pdf`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/contracts/pdf?${params}`, `laporan-habis-kontrak-${parameter || '3_months'}.pdf`);
     },
 
     getOvertimeReport: ({ start_date, end_date, department, division, source, search } = {}) => {
@@ -537,21 +459,12 @@ export const reportsAPI = {
     },
 
     exportContractExcel: (parameter, department, division, search) => {
-        const token = localStorage.getItem('token');
         const params = new URLSearchParams();
         if (parameter) params.set('parameter', parameter);
         if (department) params.set('department', department);
         if (division) params.set('division', division);
         if (search) params.set('search', search);
-        const url = `${API_BASE}/reports/export/contracts/excel?${params}`;
-        return fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-            .then(res => res.blob())
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `laporan-habis-kontrak-${parameter || '3_months'}.xlsx`;
-                link.click();
-            });
+        return downloadAuthenticatedFile(`/reports/export/contracts/excel?${params}`, `laporan-habis-kontrak-${parameter || '3_months'}.xlsx`);
     },
 };
 
