@@ -116,6 +116,38 @@ async function getAttendanceWindow(db, userId, dateValue) {
     };
 }
 
+// Batch version of getAttendanceWindow: returns check-out per item (same order), one query total.
+async function getAttendanceCheckouts(db, items) {
+    if (!items.length) return [];
+    const result = await db.query(`
+        SELECT x.ord, co.recorded_at AS check_out
+        FROM unnest($1::int[], $2::date[]) WITH ORDINALITY AS x(user_id, day, ord)
+        LEFT JOIN LATERAL (
+            SELECT recorded_at
+            FROM attendance_records
+            WHERE user_id = x.user_id AND type = 'check_in'
+              AND recorded_at >= x.day AND recorded_at < x.day + 1
+            ORDER BY recorded_at ASC
+            LIMIT 1
+        ) ci ON true
+        LEFT JOIN LATERAL (
+            SELECT recorded_at
+            FROM attendance_records
+            WHERE user_id = x.user_id AND type = 'check_out'
+              AND recorded_at >= ci.recorded_at
+              AND recorded_at < ci.recorded_at + INTERVAL '20 hours'
+            ORDER BY recorded_at DESC
+            LIMIT 1
+        ) co ON true
+    `, [items.map((item) => item.userId), items.map((item) => normalizeDateOnly(item.date))]);
+
+    const checkOuts = new Array(items.length).fill(null);
+    for (const row of result.rows) {
+        checkOuts[Number(row.ord) - 1] = row.check_out || null;
+    }
+    return checkOuts;
+}
+
 function timeToMinutes(value) {
     if (value == null || value === '') return null;
     const [hours, minutes] = String(value).substring(0, 5).split(':').map(Number);
@@ -233,6 +265,7 @@ module.exports = {
     calcOvertimeAmount,
     hoursFromAttendanceOverlap,
     getAttendanceWindow,
+    getAttendanceCheckouts,
     resolveSplHours,
     formatOvertimeDuration,
     resolveReportHours,

@@ -7,6 +7,7 @@ const {
     resolveReportHours,
     formatOvertimeDuration,
     getAttendanceWindow,
+    getAttendanceCheckouts,
     resolveSplHours,
     calcOvertimeAmount,
     minutesFromHours,
@@ -138,24 +139,24 @@ function computeOvertimeCategory(otStart, otEnd, shiftStart, shiftEnd, isOffDay)
 
 async function applyOvertimeCalcToRows(rows) {
     const { unit, durationMode } = await getOvertimeCalcSettings();
-    const resolved = [];
-    for (const row of rows) {
-        let nextRow = row;
-        if (
-            durationMode === 'attendance'
-            && row.overtime_start
-            && row.overtime_end
-            && row.user_id
-            && row.check_in_time
-            && !row.check_out_time
-        ) {
-            const attendance = await getAttendanceWindow(pool, row.user_id, row.report_date || row.attendance_date);
-            nextRow = { ...row, check_out_time: attendance.checkOut || row.check_out_time };
-        }
-        resolved.push({
-            ...nextRow,
-            overtime_hours: resolveReportHours(nextRow, unit, durationMode)
+    const resolved = rows.map((row) => ({ ...row }));
+
+    if (durationMode === 'attendance') {
+        const pending = [];
+        resolved.forEach((row, index) => {
+            const date = row.report_date || row.attendance_date;
+            if (row.overtime_start && row.overtime_end && row.user_id && row.check_in_time && !row.check_out_time && date) {
+                pending.push({ index, userId: row.user_id, date });
+            }
         });
+        const checkOuts = await getAttendanceCheckouts(pool, pending);
+        pending.forEach((item, i) => {
+            if (checkOuts[i]) resolved[item.index].check_out_time = checkOuts[i];
+        });
+    }
+
+    for (const row of resolved) {
+        row.overtime_hours = resolveReportHours(row, unit, durationMode);
     }
     return resolved;
 }
