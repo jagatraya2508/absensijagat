@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
 CREATE INDEX IF NOT EXISTS idx_attendance_user_id ON attendance_records(user_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_recorded_at ON attendance_records(recorded_at);
 CREATE INDEX IF NOT EXISTS idx_attendance_type ON attendance_records(type);
+CREATE INDEX IF NOT EXISTS idx_attendance_user_type_time ON attendance_records(user_id, type, recorded_at);
 
 -- Tabel Leave Requests (Pengajuan Izin/Cuti)
 CREATE TABLE IF NOT EXISTS leave_requests (

@@ -209,14 +209,16 @@ async function fetchAttendanceRows(start, end, userId = null) {
         LEFT JOIN LATERAL (
             SELECT recorded_at, is_valid, location_id
             FROM attendance_records
-            WHERE user_id = u.id AND type = 'check_in' AND DATE(recorded_at) = d.day::date
+            WHERE user_id = u.id AND type = 'check_in'
+              AND recorded_at >= d.day::date AND recorded_at < d.day::date + 1
             ORDER BY recorded_at ASC
             LIMIT 1
         ) ci ON true
         LEFT JOIN LATERAL (
             SELECT recorded_at, is_valid, location_id
             FROM attendance_records
-            WHERE user_id = u.id AND type = 'check_out' AND DATE(recorded_at) = d.day::date
+            WHERE user_id = u.id AND type = 'check_out'
+              AND recorded_at >= d.day::date AND recorded_at < d.day::date + 1
             ORDER BY recorded_at DESC
             LIMIT 1
         ) co ON true

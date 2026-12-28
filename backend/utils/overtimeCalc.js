@@ -88,7 +88,8 @@ async function getAttendanceWindow(db, userId, dateValue) {
     const checkin = await db.query(`
         SELECT recorded_at
         FROM attendance_records
-        WHERE user_id = $1 AND type = 'check_in' AND DATE(recorded_at) = $2::date
+        WHERE user_id = $1 AND type = 'check_in'
+          AND recorded_at >= $2::date AND recorded_at < $2::date + 1
         ORDER BY recorded_at ASC
         LIMIT 1
     `, [userId, dateStr]);
