@@ -1,7 +1,8 @@
-const { Pool } = require('pg');
-const { APP_TIMEZONE, applyAppTimezone } = require('../utils/appTime');
+const { Pool, types } = require('pg');
+const { APP_TIMEZONE, applyAppTimezone, parseTimestampWithoutTzAsJakarta } = require('../utils/appTime');
 
 applyAppTimezone();
+types.setTypeParser(1114, (value) => parseTimestampWithoutTzAsJakarta(value));
 
 const timezoneOption = `-c timezone=${APP_TIMEZONE}`;
 
@@ -505,53 +506,37 @@ async function ensurePayrollPeriodSchema() {
 async function ensureAppTimezone() {
   await pool.query(`SET TIME ZONE '${APP_TIMEZONE}'`);
 
-  const flag = await pool.query(`SELECT value FROM settings WHERE key = 'app_timezone_wib_v1'`);
+  const flag = await pool.query(`SELECT value FROM settings WHERE key = 'app_timezone_wib_v2'`);
   if (flag.rows[0]?.value === 'done') {
     return;
   }
-
-  const profile = await pool.query(`
-    SELECT
-      COUNT(*) FILTER (WHERE type = 'check_in' AND recorded_at::time < '02:00')::int AS checkin_before_2,
-      COUNT(*) FILTER (WHERE type = 'check_in' AND recorded_at::time >= '06:00' AND recorded_at::time < '09:00')::int AS checkin_6_to_9
-    FROM attendance_records
-  `);
-  const before2 = profile.rows[0]?.checkin_before_2 || 0;
-  const morning = profile.rows[0]?.checkin_6_to_9 || 0;
-  const looksUtc = before2 >= 20 && before2 > morning;
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(`SET TIME ZONE '${APP_TIMEZONE}'`);
 
-    if (looksUtc) {
-      const columns = await client.query(`
-        SELECT table_name, column_name
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND data_type = 'timestamp without time zone'
-        ORDER BY table_name, column_name
-      `);
-
-      for (const col of columns.rows) {
-        const tableName = `"${String(col.table_name).replace(/"/g, '""')}"`;
-        const columnName = `"${String(col.column_name).replace(/"/g, '""')}"`;
-        await client.query(`
-          UPDATE ${tableName}
-          SET ${columnName} = ${columnName} + INTERVAL '7 hours'
-          WHERE ${columnName} IS NOT NULL
-        `);
-      }
-      console.log('Migrated UTC attendance timestamps to Asia/Jakarta');
-    }
+    const shifted = await client.query(`
+      UPDATE attendance_records
+      SET recorded_at = recorded_at + INTERVAL '7 hours'
+      WHERE photo_path ~ '[0-9]{13}'
+        AND recorded_at <= (
+          (to_timestamp(substring(photo_path from '([0-9]{13})')::bigint / 1000.0) AT TIME ZONE 'Asia/Jakarta')
+          - INTERVAL '6 hours 30 minutes'
+        )
+        AND recorded_at >= (
+          (to_timestamp(substring(photo_path from '([0-9]{13})')::bigint / 1000.0) AT TIME ZONE 'Asia/Jakarta')
+          - INTERVAL '7 hours 30 minutes'
+        )
+    `);
 
     await client.query(`
       INSERT INTO settings (key, value)
-      VALUES ('app_timezone_wib_v1', 'done')
+      VALUES ('app_timezone_wib_v2', 'done')
       ON CONFLICT (key) DO UPDATE SET value = 'done', updated_at = CURRENT_TIMESTAMP
     `);
     await client.query('COMMIT');
+    console.log(`Shifted ${shifted.rowCount} UTC attendance timestamps to Asia/Jakarta`);
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

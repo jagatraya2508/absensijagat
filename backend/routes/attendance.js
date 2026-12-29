@@ -6,7 +6,7 @@ const fs = require('fs');
 const { pool } = require('../db');
 const { authenticateToken, isAdmin, hasPermission } = require('../middleware/auth');
 const { calculateDistance } = require('../utils/distance');
-const { todayInAppTz } = require('../utils/appTime');
+const { todayInAppTz, NOW_WIB_SQL } = require('../utils/appTime');
 const { detectHoliday } = require('../utils/holiday');
 
 // Configure multer for photo uploads
@@ -165,8 +165,8 @@ router.post('/check-in', authenticateToken, upload.single('photo'), async (req, 
 
         const result = await pool.query(
             `INSERT INTO attendance_records 
-       (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes)
-       VALUES ($1, $2, 'check_in', $3, $4, $5, $6, $7, $8)
+       (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes, recorded_at)
+       VALUES ($1, $2, 'check_in', $3, $4, $5, $6, $7, $8, ${NOW_WIB_SQL})
        RETURNING *`,
             [
                 req.user.id,
@@ -379,8 +379,8 @@ router.post('/check-out', authenticateToken, upload.single('photo'), async (req,
 
         const result = await pool.query(
             `INSERT INTO attendance_records 
-       (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes)
-       VALUES ($1, $2, 'check_out', $3, $4, $5, $6, $7, $8)
+       (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes, recorded_at)
+       VALUES ($1, $2, 'check_out', $3, $4, $5, $6, $7, $8, ${NOW_WIB_SQL})
        RETURNING *`,
             [
                 req.user.id,
@@ -456,8 +456,8 @@ router.post('/kiosk', authenticateToken, hasPermission('admin.kiosk'), upload.si
         // Note: Kiosk mode automatically assumes valid location
         const result = await pool.query(
             `INSERT INTO attendance_records 
-             (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes)
-             VALUES ($1, $2, $3, $4, 0, 0, 0, true, $5)
+             (user_id, location_id, type, photo_path, latitude, longitude, distance_meters, is_valid, notes, recorded_at)
+             VALUES ($1, $2, $3, $4, 0, 0, 0, true, $5, ${NOW_WIB_SQL})
              RETURNING *`,
             [user_id, location_id || null, type, photoPath, kioskNotes]
         );
@@ -742,7 +742,7 @@ router.get('/history', authenticateToken, async (req, res) => {
                 } else if (raw) {
                     const parsed = raw instanceof Date ? raw : new Date(raw);
                     if (!Number.isNaN(parsed.getTime())) {
-                        day = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                        day = todayInAppTz(parsed);
                     }
                 }
                 const shift = shiftByUserDate.get(`${record.user_id}|${day}`);

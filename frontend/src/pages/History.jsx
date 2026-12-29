@@ -3,19 +3,12 @@ import { Link } from 'react-router-dom';
 import { attendanceAPI, authAPI, reportsAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
+import { formatClockWib, todayYmd, toYmdWib } from '../utils/appTime';
 
 const HISTORY_PAGE_SIZE = 10;
 
 function toYmd(value) {
-    if (!value) return '';
-    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function todayYmd() {
-    return toYmd(new Date());
+    return toYmdWib(value);
 }
 
 function minutesOf(value) {
@@ -26,8 +19,7 @@ function minutesOf(value) {
 }
 
 function formatClock(value) {
-    if (!value) return '';
-    return new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return formatClockWib(value);
 }
 
 function formatDay(ymd) {
@@ -165,10 +157,10 @@ export default function History() {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const _today = new Date();
-    const _firstDay = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-01`;
-    const _lastDayObj = new Date(_today.getFullYear(), _today.getMonth() + 1, 0);
-    const _lastDay = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-${String(_lastDayObj.getDate()).padStart(2, '0')}`;
+    const _today = todayYmd();
+    const _firstDay = `${_today.slice(0, 8)}01`;
+    const [_year, _month] = _today.split('-').map(Number);
+    const _lastDay = `${_today.slice(0, 8)}${String(new Date(_year, _month, 0).getDate()).padStart(2, '0')}`;
 
     const [startDate, setStartDate] = useState(_firstDay);
     const [endDate, setEndDate] = useState(_lastDay);

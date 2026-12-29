@@ -3,13 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { attendanceAPI, announcementsAPI, scheduleAPI } from '../utils/api';
+import { formatClockWib, formatDateWib, toYmdWib } from '../utils/appTime';
 import ImageModal from '../components/ImageModal';
 import Icon from '../components/Icon';
 import WorkforceInsights from '../components/WorkforceInsights';
 
 function toLocalDate(value) {
-    const date = new Date(value);
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const ymd = toYmdWib(value);
+    const [year, month, day] = ymd.split('-').map(Number);
+    return new Date(year, (month || 1) - 1, day || 1);
 }
 
 function formatDateKey(date) {
@@ -119,14 +121,11 @@ export default function Dashboard() {
     }
 
     function formatTime(dateString) {
-        return new Date(dateString).toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit'
-        });
+        return formatClockWib(dateString);
     }
 
     function formatDate(dateString) {
-        return new Date(dateString).toLocaleDateString('id-ID', {
+        return formatDateWib(dateString, {
             weekday: 'long',
             year: 'numeric',
             month: 'long',

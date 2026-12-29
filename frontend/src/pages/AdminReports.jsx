@@ -3,6 +3,7 @@ import { reportsAPI, departmentsAPI, divisionsAPI } from '../utils/api';
 import Icon from '../components/Icon';
 import ListPagination, { slicePage } from '../components/ListPagination';
 import { formatOvertimeDuration } from '../utils/overtimeCalc';
+import { formatClockWib, formatDateWib } from '../utils/appTime';
 
 function localToday() {
     const d = new Date();
@@ -213,15 +214,12 @@ export default function AdminReports() {
 
     function formatTime(dateString) {
         if (!dateString) return '-';
-        return new Date(dateString).toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit'
-        });
+        return formatClockWib(dateString);
     }
 
     function formatDateShort(dateString) {
         if (!dateString) return '-';
-        return new Date(dateString).toLocaleDateString('id-ID', {
+        return formatDateWib(dateString, {
             weekday: 'short',
             year: 'numeric',
             month: 'short',

@@ -841,6 +841,7 @@ function getWorkingDays(year, month) {
 function formatDateID(dateStr) {
     const date = new Date(dateStr);
     return date.toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
         weekday: 'long',
         year: 'numeric',
         month: 'long',
@@ -852,6 +853,7 @@ function formatDateID(dateStr) {
 function formatTimeID(dateStr) {
     const date = new Date(dateStr);
     return date.toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
         hour: '2-digit',
         minute: '2-digit'
     });

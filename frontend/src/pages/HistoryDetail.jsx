@@ -3,9 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { attendanceAPI } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
+import { formatDateTimeWib } from '../utils/appTime';
 
 function formatWhen(value) {
-    return new Date(value).toLocaleString('id-ID', {
+    return formatDateTimeWib(value, {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
