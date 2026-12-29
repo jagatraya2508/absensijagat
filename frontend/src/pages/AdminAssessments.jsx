@@ -10,6 +10,68 @@ const MONTHS = [
     'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
 
+const PERIOD_MODES = [
+    { value: 'month', label: 'Per Bulan' },
+    { value: 'range', label: 'Dari-Sampai Bulan' },
+    { value: 'year', label: 'Satu Tahun' }
+];
+
+function periodLabel(item) {
+    const type = item.period_type || 'month';
+    const startMonth = MONTHS[(item.period_month || 1) - 1];
+    const endMonth = MONTHS[((item.period_end_month || item.period_month) || 1) - 1];
+    const startYear = item.period_year;
+    const endYear = item.period_end_year || item.period_year;
+    if (type === 'year') return `Tahun ${startYear}`;
+    if (type === 'range') return `${startMonth} ${startYear} – ${endMonth} ${endYear}`;
+    return `${startMonth} ${startYear}`;
+}
+
+function applyPeriodMode(current, mode) {
+    if (mode === 'year') {
+        return {
+            ...current,
+            period_type: 'year',
+            period_month: 1,
+            period_end_month: 12,
+            period_end_year: current.period_year
+        };
+    }
+    if (mode === 'range') {
+        return {
+            ...current,
+            period_type: 'range',
+            period_end_month: current.period_end_month || current.period_month,
+            period_end_year: current.period_end_year || current.period_year
+        };
+    }
+    return {
+        ...current,
+        period_type: 'month',
+        period_end_month: current.period_month,
+        period_end_year: current.period_year
+    };
+}
+
+function periodQuery(mode, month, year, endMonth, endYear) {
+    const params = new URLSearchParams({ mode, year: String(year) });
+    if (mode === 'month') {
+        params.set('month', String(month));
+    } else if (mode === 'range') {
+        params.set('start_month', String(month));
+        params.set('start_year', String(year));
+        params.set('end_month', String(endMonth));
+        params.set('end_year', String(endYear));
+    }
+    return params.toString();
+}
+
+const DEFAULT_WEIGHTS = { attendance: 40, attitude: 30, performance: 30 };
+
+function weightTotal(weights) {
+    return Math.round(((Number(weights.attendance) || 0) + (Number(weights.attitude) || 0) + (Number(weights.performance) || 0)) * 100) / 100;
+}
+
 function getGradeColor(grade) {
     switch (grade) {
         case 'A': return 'badge-success';
@@ -29,13 +91,19 @@ export default function AdminAssessments() {
     const [calculating, setCalculating] = useState(false);
 
     const now = new Date();
+    const [filterMode, setFilterMode] = useState('month');
     const [filterMonth, setFilterMonth] = useState(now.getMonth() + 1);
     const [filterYear, setFilterYear] = useState(now.getFullYear());
+    const [filterEndMonth, setFilterEndMonth] = useState(now.getMonth() + 1);
+    const [filterEndYear, setFilterEndYear] = useState(now.getFullYear());
 
     const [form, setForm] = useState({
         user_id: '',
+        period_type: 'month',
         period_month: now.getMonth() + 1,
         period_year: now.getFullYear(),
+        period_end_month: now.getMonth() + 1,
+        period_end_year: now.getFullYear(),
         total_working_days: 0,
         present_days: 0,
         late_days: 0,
@@ -52,6 +120,9 @@ export default function AdminAssessments() {
     const [lookupQuery, setLookupQuery] = useState('');
     const [lookupOpen, setLookupOpen] = useState(false);
     const [lookupPage, setLookupPage] = useState(1);
+    const [weights, setWeights] = useState(DEFAULT_WEIGHTS);
+    const [weightForm, setWeightForm] = useState(DEFAULT_WEIGHTS);
+    const [savingWeights, setSavingWeights] = useState(false);
 
     const token = localStorage.getItem('token');
     const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -59,12 +130,17 @@ export default function AdminAssessments() {
     useEffect(() => {
         fetchAssessments();
         fetchEmployees();
-    }, [filterMonth, filterYear]);
+    }, [filterMode, filterMonth, filterYear, filterEndMonth, filterEndYear]);
+
+    useEffect(() => {
+        fetchWeights();
+    }, []);
 
     async function fetchAssessments() {
         try {
             setLoading(true);
-            const res = await fetch(`${API}/api/assessments?month=${filterMonth}&year=${filterYear}`, { headers });
+            const query = periodQuery(filterMode, filterMonth, filterYear, filterEndMonth, filterEndYear);
+            const res = await fetch(`${API}/api/assessments?${query}`, { headers });
             if (res.ok) {
                 const data = await res.json();
                 setAssessments(data);
@@ -73,6 +149,66 @@ export default function AdminAssessments() {
             console.error('Fetch assessments error:', err);
         } finally {
             setLoading(false);
+        }
+    }
+
+    async function fetchWeights() {
+        try {
+            const res = await fetch(`${API}/api/assessments/weights`, { headers });
+            if (res.ok) {
+                const data = await res.json();
+                const next = {
+                    attendance: Number.isFinite(Number(data.attendance)) ? Number(data.attendance) : DEFAULT_WEIGHTS.attendance,
+                    attitude: Number.isFinite(Number(data.attitude)) ? Number(data.attitude) : DEFAULT_WEIGHTS.attitude,
+                    performance: Number.isFinite(Number(data.performance)) ? Number(data.performance) : DEFAULT_WEIGHTS.performance
+                };
+                setWeights(next);
+                setWeightForm(next);
+            }
+        } catch (err) {
+            console.error('Fetch assessment weights error:', err);
+        }
+    }
+
+    async function saveWeights() {
+        const next = {
+            attendance: Number(weightForm.attendance),
+            attitude: Number(weightForm.attitude),
+            performance: Number(weightForm.performance)
+        };
+        if ([next.attendance, next.attitude, next.performance].some((value) => !Number.isFinite(value) || value < 0 || value > 100)) {
+            alert('Setiap persentase harus antara 0 dan 100');
+            return;
+        }
+        if (weightTotal(next) !== 100) {
+            alert('Total persentase kehadiran, sikap, dan kinerja harus 100%');
+            return;
+        }
+        try {
+            setSavingWeights(true);
+            const res = await fetch(`${API}/api/assessments/weights`, {
+                method: 'PUT',
+                headers,
+                body: JSON.stringify(next)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                alert(data.error || 'Gagal menyimpan persentase');
+                return;
+            }
+            const saved = {
+                attendance: Number(data.attendance),
+                attitude: Number(data.attitude),
+                performance: Number(data.performance)
+            };
+            setWeights(saved);
+            setWeightForm(saved);
+            fetchAssessments();
+        } catch (err) {
+            console.error('Save assessment weights error:', err);
+            alert('Gagal menyimpan persentase');
+        } finally {
+            setSavingWeights(false);
         }
     }
 
@@ -90,14 +226,18 @@ export default function AdminAssessments() {
 
     async function calculateScore() {
         if (!form.user_id) return alert('Pilih karyawan terlebih dahulu');
+        if (form.period_type === 'range' && (form.period_end_year < form.period_year || (form.period_end_year === form.period_year && form.period_end_month < form.period_month))) {
+            return alert('Periode akhir harus sama atau setelah periode awal');
+        }
         try {
             setCalculating(true);
+            const query = periodQuery(form.period_type, form.period_month, form.period_year, form.period_end_month, form.period_end_year);
             const res = await fetch(
-                `${API}/api/assessments/calculate/${form.user_id}?month=${form.period_month}&year=${form.period_year}`,
+                `${API}/api/assessments/calculate/${form.user_id}?${query}`,
                 { headers }
             );
+            const data = await res.json();
             if (res.ok) {
-                const data = await res.json();
                 setForm(prev => ({
                     ...prev,
                     total_working_days: data.stats.total_working_days,
@@ -108,6 +248,8 @@ export default function AdminAssessments() {
                     overtime_days: data.stats.overtime_days,
                     attendance_score: data.stats.attendance_score
                 }));
+            } else {
+                alert(data.error || 'Gagal menghitung penilaian');
             }
         } catch (err) {
             console.error('Calculate error:', err);
@@ -122,7 +264,7 @@ export default function AdminAssessments() {
         const query = lookupQuery.trim().toLowerCase();
         const filtering = query && query !== selectedLabel.toLowerCase();
         if (!filtering) return employees;
-        return employees.filter((emp) => `${emp.name || ''} ${emp.employee_id || ''} ${emp.department || ''}`.toLowerCase().includes(query));
+        return employees.filter((emp) => `${emp.name || ''} ${emp.employee_id || ''} ${emp.department || ''} ${emp.division || ''}`.toLowerCase().includes(query));
     }, [employees, lookupQuery, selectedLabel]);
     const pagedEmployees = slicePage(employeeMatches, lookupPage, 6);
 
@@ -134,6 +276,10 @@ export default function AdminAssessments() {
         e.preventDefault();
         if (!form.user_id) {
             alert('Pilih karyawan terlebih dahulu');
+            return;
+        }
+        if (form.period_type === 'range' && (form.period_end_year < form.period_year || (form.period_end_year === form.period_year && form.period_end_month < form.period_month))) {
+            alert('Periode akhir harus sama atau setelah periode awal');
             return;
         }
         try {
@@ -170,8 +316,11 @@ export default function AdminAssessments() {
     function resetForm() {
         setForm({
             user_id: '',
-            period_month: filterMonth,
+            period_type: filterMode,
+            period_month: filterMode === 'year' ? 1 : filterMonth,
             period_year: filterYear,
+            period_end_month: filterMode === 'year' ? 12 : (filterMode === 'range' ? filterEndMonth : filterMonth),
+            period_end_year: filterMode === 'range' ? filterEndYear : filterYear,
             total_working_days: 0,
             present_days: 0,
             late_days: 0,
@@ -198,8 +347,11 @@ export default function AdminAssessments() {
     function openEdit(a) {
         setForm({
             user_id: a.user_id,
+            period_type: a.period_type || 'month',
             period_month: a.period_month,
             period_year: a.period_year,
+            period_end_month: a.period_end_month || a.period_month,
+            period_end_year: a.period_end_year || a.period_year,
             total_working_days: a.total_working_days,
             present_days: a.present_days,
             late_days: a.late_days,
@@ -224,9 +376,9 @@ export default function AdminAssessments() {
     }
 
     // Calculate preview final score
-    const previewFinalScore = (parseFloat(form.attendance_score) * 0.4) +
-        (parseFloat(form.attitude_score) * 0.3) +
-        (parseFloat(form.performance_score) * 0.3);
+    const previewFinalScore = ((parseFloat(form.attendance_score) || 0) * weights.attendance / 100) +
+        ((parseFloat(form.attitude_score) || 0) * weights.attitude / 100) +
+        ((parseFloat(form.performance_score) || 0) * weights.performance / 100);
     let previewGrade = 'E';
     if (previewFinalScore >= 90) previewGrade = 'A';
     else if (previewFinalScore >= 80) previewGrade = 'B';
@@ -287,25 +439,120 @@ export default function AdminAssessments() {
             <div className="card" style={{ marginBottom: '1.5rem' }}>
                 <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Bulan</label>
-                        <select className="form-input form-select" value={filterMonth}
-                            onChange={e => setFilterMonth(parseInt(e.target.value))}
-                            style={{ width: '160px' }}>
-                            {MONTHS.map((m, i) => (
-                                <option key={i} value={i + 1}>{m}</option>
+                        <label className="form-label">Periode</label>
+                        <select className="form-input form-select" value={filterMode}
+                            onChange={e => {
+                                const mode = e.target.value;
+                                setFilterMode(mode);
+                                if (mode === 'year') {
+                                    setFilterMonth(1);
+                                    setFilterEndMonth(12);
+                                    setFilterEndYear(filterYear);
+                                } else if (mode === 'month') {
+                                    setFilterEndMonth(filterMonth);
+                                    setFilterEndYear(filterYear);
+                                }
+                            }}
+                            style={{ width: '190px' }}>
+                            {PERIOD_MODES.map((mode) => (
+                                <option key={mode.value} value={mode.value}>{mode.label}</option>
                             ))}
                         </select>
                     </div>
+                    {filterMode !== 'year' && (
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label">{filterMode === 'range' ? 'Dari Bulan' : 'Bulan'}</label>
+                            <select className="form-input form-select" value={filterMonth}
+                                onChange={e => {
+                                    const month = parseInt(e.target.value);
+                                    setFilterMonth(month);
+                                    if (filterMode === 'month') {
+                                        setFilterEndMonth(month);
+                                        setFilterEndYear(filterYear);
+                                    }
+                                }}
+                                style={{ width: '160px' }}>
+                                {MONTHS.map((m, i) => (
+                                    <option key={i} value={i + 1}>{m}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Tahun</label>
+                        <label className="form-label">{filterMode === 'range' ? 'Dari Tahun' : 'Tahun'}</label>
                         <select className="form-input form-select" value={filterYear}
-                            onChange={e => setFilterYear(parseInt(e.target.value))}
+                            onChange={e => {
+                                const year = parseInt(e.target.value);
+                                setFilterYear(year);
+                                if (filterMode !== 'range') setFilterEndYear(year);
+                            }}
                             style={{ width: '120px' }}>
                             {[2024, 2025, 2026, 2027].map(y => (
                                 <option key={y} value={y}>{y}</option>
                             ))}
                         </select>
                     </div>
+                    {filterMode === 'range' && (
+                        <>
+                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                <label className="form-label">Sampai Bulan</label>
+                                <select className="form-input form-select" value={filterEndMonth}
+                                    onChange={e => setFilterEndMonth(parseInt(e.target.value))}
+                                    style={{ width: '160px' }}>
+                                    {MONTHS.map((m, i) => (
+                                        <option key={i} value={i + 1}>{m}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                <label className="form-label">Sampai Tahun</label>
+                                <select className="form-input form-select" value={filterEndYear}
+                                    onChange={e => setFilterEndYear(parseInt(e.target.value))}
+                                    style={{ width: '120px' }}>
+                                    {[2024, 2025, 2026, 2027].map(y => (
+                                        <option key={y} value={y}>{y}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            <div className="card" style={{ marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '1rem' }}>
+                    <div>
+                        <h3 style={{ margin: 0, fontSize: '1rem' }}>Persentase Perhitungan</h3>
+                        <p style={{ margin: '0.35rem 0 0', color: 'var(--gray-500)', fontSize: '0.85rem' }}>
+                            Atur bobot skor kehadiran, sikap, dan kinerja. Total harus 100%.
+                        </p>
+                    </div>
+                    <div style={{ fontWeight: 700, color: weightTotal(weightForm) === 100 ? 'var(--success-500)' : 'var(--danger-500)' }}>
+                        Total {weightTotal(weightForm)}%
+                    </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Kehadiran (%)</label>
+                        <input type="number" className="form-input" min="0" max="100" step="0.01"
+                            value={weightForm.attendance}
+                            onChange={e => setWeightForm((current) => ({ ...current, attendance: e.target.value }))} />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Sikap (%)</label>
+                        <input type="number" className="form-input" min="0" max="100" step="0.01"
+                            value={weightForm.attitude}
+                            onChange={e => setWeightForm((current) => ({ ...current, attitude: e.target.value }))} />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Kinerja (%)</label>
+                        <input type="number" className="form-input" min="0" max="100" step="0.01"
+                            value={weightForm.performance}
+                            onChange={e => setWeightForm((current) => ({ ...current, performance: e.target.value }))} />
+                    </div>
+                    <button type="button" className="btn btn-primary" onClick={saveWeights} disabled={savingWeights}>
+                        {savingWeights ? 'Menyimpan...' : 'Simpan Persentase'}
+                    </button>
                 </div>
             </div>
 
@@ -329,13 +576,14 @@ export default function AdminAssessments() {
                             <thead>
                                 <tr>
                                     <th>Karyawan</th>
+                                    <th>Periode</th>
                                     <th>Departemen</th>
                                     <th>Hadir</th>
                                     <th>Telat</th>
                                     <th>Absen</th>
-                                    <th>Skor Kehadiran</th>
-                                    <th>Skor Sikap</th>
-                                    <th>Skor Kinerja</th>
+                                    <th>Skor Kehadiran ({weights.attendance}%)</th>
+                                    <th>Skor Sikap ({weights.attitude}%)</th>
+                                    <th>Skor Kinerja ({weights.performance}%)</th>
                                     <th>Skor Akhir</th>
                                     <th>Grade</th>
                                     <th>Aksi</th>
@@ -348,6 +596,7 @@ export default function AdminAssessments() {
                                             <div style={{ fontWeight: 600 }}>{a.employee_name}</div>
                                             <div style={{ fontSize: '0.75rem', color: 'var(--gray-400)' }}>{a.emp_id}</div>
                                         </td>
+                                        <td>{periodLabel(a)}</td>
                                         <td>{a.department || '-'}</td>
                                         <td>{a.present_days}/{a.total_working_days}</td>
                                         <td style={{ color: a.late_days > 0 ? 'var(--warning-500)' : 'inherit' }}>
@@ -400,7 +649,7 @@ export default function AdminAssessments() {
                         </div>
                         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                             <div className="modal-body" style={{ overflowY: 'auto', flex: 1 }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(140px, 1fr) minmax(110px, 0.8fr)', gap: '1rem' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(180px, 1fr)', gap: '1rem' }}>
                                 <div className="form-group assessment-employee-lookup">
                                     <label className="form-label">Karyawan *</label>
                                     <input
@@ -436,7 +685,7 @@ export default function AdminAssessments() {
                                                     }}
                                                 >
                                                     <span>{emp.name}</span>
-                                                    <small>{emp.employee_id}{emp.department ? ` · ${emp.department}` : ''}</small>
+                                                    <small>{emp.employee_id}{emp.department || emp.division ? ` · ${emp.department || emp.division}` : ''}</small>
                                                 </button>
                                             ))}
                                             <div className="report-lookup-pages">
@@ -452,25 +701,80 @@ export default function AdminAssessments() {
                                     )}
                                 </div>
                                 <div className="form-group">
-                                    <label className="form-label">Bulan *</label>
-                                    <select className="form-input form-select" value={form.period_month}
-                                        onChange={e => setForm(f => ({ ...f, period_month: parseInt(e.target.value) }))}
+                                    <label className="form-label">Periode *</label>
+                                    <select className="form-input form-select" value={form.period_type || 'month'}
+                                        onChange={e => setForm(f => applyPeriodMode(f, e.target.value))}
                                         disabled={!!editId}>
-                                        {MONTHS.map((m, i) => (
-                                            <option key={i} value={i + 1}>{m}</option>
+                                        {PERIOD_MODES.map((mode) => (
+                                            <option key={mode.value} value={mode.value}>{mode.label}</option>
                                         ))}
                                     </select>
                                 </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1rem', marginBottom: '0.25rem' }}>
+                                {form.period_type !== 'year' && (
+                                    <div className="form-group">
+                                        <label className="form-label">{form.period_type === 'range' ? 'Dari Bulan *' : 'Bulan *'}</label>
+                                        <select className="form-input form-select" value={form.period_month}
+                                            onChange={e => {
+                                                const month = parseInt(e.target.value);
+                                                setForm(f => ({
+                                                    ...f,
+                                                    period_month: month,
+                                                    period_end_month: f.period_type === 'month' ? month : f.period_end_month,
+                                                    period_end_year: f.period_type === 'month' ? f.period_year : f.period_end_year
+                                                }));
+                                            }}
+                                            disabled={!!editId}>
+                                            {MONTHS.map((m, i) => (
+                                                <option key={i} value={i + 1}>{m}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
                                 <div className="form-group">
-                                    <label className="form-label">Tahun *</label>
+                                    <label className="form-label">{form.period_type === 'range' ? 'Dari Tahun *' : 'Tahun *'}</label>
                                     <select className="form-input form-select" value={form.period_year}
-                                        onChange={e => setForm(f => ({ ...f, period_year: parseInt(e.target.value) }))}
+                                        onChange={e => {
+                                            const year = parseInt(e.target.value);
+                                            setForm(f => ({
+                                                ...f,
+                                                period_year: year,
+                                                period_end_year: f.period_type === 'range' ? f.period_end_year : year,
+                                                period_month: f.period_type === 'year' ? 1 : f.period_month,
+                                                period_end_month: f.period_type === 'year' ? 12 : (f.period_type === 'month' ? f.period_month : f.period_end_month)
+                                            }));
+                                        }}
                                         disabled={!!editId}>
                                         {[2024, 2025, 2026, 2027].map(y => (
                                             <option key={y} value={y}>{y}</option>
                                         ))}
                                     </select>
                                 </div>
+                                {form.period_type === 'range' && (
+                                    <>
+                                        <div className="form-group">
+                                            <label className="form-label">Sampai Bulan *</label>
+                                            <select className="form-input form-select" value={form.period_end_month}
+                                                onChange={e => setForm(f => ({ ...f, period_end_month: parseInt(e.target.value) }))}
+                                                disabled={!!editId}>
+                                                {MONTHS.map((m, i) => (
+                                                    <option key={i} value={i + 1}>{m}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="form-group">
+                                            <label className="form-label">Sampai Tahun *</label>
+                                            <select className="form-input form-select" value={form.period_end_year}
+                                                onChange={e => setForm(f => ({ ...f, period_end_year: parseInt(e.target.value) }))}
+                                                disabled={!!editId}>
+                                                {[2024, 2025, 2026, 2027].map(y => (
+                                                    <option key={y} value={y}>{y}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    </>
+                                )}
                             </div>
 
                             {/* Auto-calculate button */}
@@ -515,19 +819,19 @@ export default function AdminAssessments() {
                             {/* Scores */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                                 <div className="form-group" style={{ marginBottom: 0 }}>
-                                    <label className="form-label">Skor Kehadiran (40%)</label>
+                                    <label className="form-label">Skor Kehadiran ({weights.attendance}%)</label>
                                     <input type="number" className="form-input" min="0" max="100" step="0.01"
                                         value={form.attendance_score}
                                         onChange={e => setForm(f => ({ ...f, attendance_score: e.target.value }))} />
                                 </div>
                                 <div className="form-group" style={{ marginBottom: 0 }}>
-                                    <label className="form-label">Skor Sikap (30%)</label>
+                                    <label className="form-label">Skor Sikap ({weights.attitude}%)</label>
                                     <input type="number" className="form-input" min="0" max="100" step="0.01"
                                         value={form.attitude_score}
                                         onChange={e => setForm(f => ({ ...f, attitude_score: e.target.value }))} />
                                 </div>
                                 <div className="form-group" style={{ marginBottom: 0 }}>
-                                    <label className="form-label">Skor Kinerja (30%)</label>
+                                    <label className="form-label">Skor Kinerja ({weights.performance}%)</label>
                                     <input type="number" className="form-input" min="0" max="100" step="0.01"
                                         value={form.performance_score}
                                         onChange={e => setForm(f => ({ ...f, performance_score: e.target.value }))} />

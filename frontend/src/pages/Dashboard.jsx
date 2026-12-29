@@ -498,6 +498,17 @@ export default function Dashboard() {
                                     <span className="menu-label">Pengumuman</span>
                                 </Link>
                             )}
+                            {(hasPermission('admin.payroll') || hasPermission('manager.tuang') || hasPermission('admin.loans')) && (
+                                <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--gray-600)', fontSize: '0.85rem' }}>
+                                    <Icon name="Banknote" size={16} /> Penggajian
+                                </div>
+                            )}
+                            {hasPermission('admin.payroll') && (
+                                <Link to="/admin/payroll" className="menu-item">
+                                    <MenuIcon name="Banknote" className="bg-emerald-100 text-emerald-600" />
+                                    <span className="menu-label">Perhitungan Gaji</span>
+                                </Link>
+                            )}
                             {hasPermission('manager.tuang') && (
                                 <Link to="/admin/tuang" className="menu-item">
                                     <MenuIcon name="Banknote" className="bg-orange-100 text-orange-600" />
@@ -508,12 +519,6 @@ export default function Dashboard() {
                                 <Link to="/admin/loans" className="menu-item">
                                     <MenuIcon name="Wallet" className="bg-amber-100 text-amber-600" />
                                     <span className="menu-label">Pinjaman</span>
-                                </Link>
-                            )}
-                            {hasPermission('admin.payroll') && (
-                                <Link to="/admin/payroll" className="menu-item">
-                                    <MenuIcon name="Banknote" className="bg-emerald-100 text-emerald-600" />
-                                    <span className="menu-label">Payroll</span>
                                 </Link>
                             )}
                             {hasPermission('admin.assessments') && (

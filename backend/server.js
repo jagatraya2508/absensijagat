@@ -5,7 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
-const { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAppTimezone } = require('./db');
+const { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAssessmentPeriodSchema, ensureAppTimezone } = require('./db');
 const { ensureOrgApprovalSchema } = require('./utils/leaveApproval');
 const { ensureNotificationSchema } = require('./utils/notifications');
 const { ensureSystemRoles } = require('./utils/systemRoles');
@@ -43,6 +43,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/locations', locationsRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/reports', require('./routes/statutoryReports'));
 app.use('/api/leaves', leavesRoutes);
 app.use('/api/face', faceRoutes);
 app.use('/api/announcements', announcementsRoutes);
@@ -104,6 +105,7 @@ async function initDatabase() {
     try {
         await ensureWorkScheduleSchema();
         await ensurePayrollPeriodSchema();
+        await ensureAssessmentPeriodSchema();
         console.log('Work schedule schema ready');
     } catch (error) {
         console.error('Error patching work schedule schema:', error);

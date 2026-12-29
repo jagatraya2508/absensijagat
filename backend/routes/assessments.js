@@ -4,10 +4,193 @@ const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const canAssess = hasPermission('admin.assessments');
 
+function lastDayOfMonth(year, month) {
+    return new Date(year, month, 0).getDate();
+}
+
+function pad(value) {
+    return String(value).padStart(2, '0');
+}
+
+function toDateString(year, month, day) {
+    return `${year}-${pad(month)}-${pad(day)}`;
+}
+
+function parsePeriodInput(input = {}) {
+    const mode = String(input.mode || input.period_type || '').toLowerCase();
+    const year = parseInt(input.year || input.period_year || input.start_year, 10);
+    const month = parseInt(input.month || input.period_month || input.start_month, 10);
+    const endMonth = parseInt(input.end_month || input.period_end_month, 10);
+    const endYear = parseInt(input.end_year || input.period_end_year, 10);
+
+    let periodType = mode;
+    if (!periodType) {
+        if (Number.isInteger(endMonth) && Number.isInteger(endYear) && (endMonth !== month || endYear !== year)) {
+            periodType = 'range';
+        } else {
+            periodType = 'month';
+        }
+    }
+
+    if (periodType === 'year') {
+        if (!Number.isInteger(year)) return { error: 'Tahun harus diisi' };
+        return {
+            period_type: 'year',
+            period_month: 1,
+            period_year: year,
+            period_end_month: 12,
+            period_end_year: year,
+            startDate: `${year}-01-01`,
+            endDate: `${year}-12-31`
+        };
+    }
+
+    if (periodType === 'range') {
+        if (!Number.isInteger(month) || !Number.isInteger(year) || !Number.isInteger(endMonth) || !Number.isInteger(endYear)) {
+            return { error: 'Bulan awal, bulan akhir, dan tahun harus diisi' };
+        }
+        if (month < 1 || month > 12 || endMonth < 1 || endMonth > 12) {
+            return { error: 'Bulan tidak valid' };
+        }
+        if (endYear < year || (endYear === year && endMonth < month)) {
+            return { error: 'Periode akhir harus sama atau setelah periode awal' };
+        }
+        return {
+            period_type: 'range',
+            period_month: month,
+            period_year: year,
+            period_end_month: endMonth,
+            period_end_year: endYear,
+            startDate: toDateString(year, month, 1),
+            endDate: toDateString(endYear, endMonth, lastDayOfMonth(endYear, endMonth))
+        };
+    }
+
+    if (!Number.isInteger(month) || !Number.isInteger(year)) {
+        return { error: 'Bulan dan tahun harus diisi' };
+    }
+    if (month < 1 || month > 12) {
+        return { error: 'Bulan tidak valid' };
+    }
+    return {
+        period_type: 'month',
+        period_month: month,
+        period_year: year,
+        period_end_month: month,
+        period_end_year: year,
+        startDate: toDateString(year, month, 1),
+        endDate: toDateString(year, month, lastDayOfMonth(year, month))
+    };
+}
+
+const DEFAULT_WEIGHTS = { attendance: 40, attitude: 30, performance: 30 };
+
+function gradeFromScore(finalScore) {
+    if (finalScore >= 90) return 'A';
+    if (finalScore >= 80) return 'B';
+    if (finalScore >= 70) return 'C';
+    if (finalScore >= 60) return 'D';
+    return 'E';
+}
+
+function parseWeight(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+}
+
+function normalizeWeights(input = {}) {
+    const attendance = parseWeight(input.attendance ?? input.assessment_weight_attendance, DEFAULT_WEIGHTS.attendance);
+    const attitude = parseWeight(input.attitude ?? input.assessment_weight_attitude, DEFAULT_WEIGHTS.attitude);
+    const performance = parseWeight(input.performance ?? input.assessment_weight_performance, DEFAULT_WEIGHTS.performance);
+    return { attendance, attitude, performance };
+}
+
+function validateWeights(weights) {
+    const values = [weights.attendance, weights.attitude, weights.performance];
+    if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 100)) {
+        return 'Setiap persentase harus antara 0 dan 100';
+    }
+    const total = Math.round((weights.attendance + weights.attitude + weights.performance) * 100) / 100;
+    if (total !== 100) {
+        return 'Total persentase kehadiran, sikap, dan kinerja harus 100%';
+    }
+    return null;
+}
+
+async function loadAssessmentWeights() {
+    const result = await pool.query(
+        `SELECT key, value FROM settings
+         WHERE key IN ('assessment_weight_attendance', 'assessment_weight_attitude', 'assessment_weight_performance')`
+    );
+    const stored = {};
+    result.rows.forEach((row) => {
+        stored[row.key] = row.value;
+    });
+    const weights = normalizeWeights({
+        attendance: stored.assessment_weight_attendance,
+        attitude: stored.assessment_weight_attitude,
+        performance: stored.assessment_weight_performance
+    });
+    return validateWeights(weights) ? { ...DEFAULT_WEIGHTS } : weights;
+}
+
+function computeFinalScore(attendanceScore, attitudeScore, performanceScore, weights) {
+    const finalScore = (attendanceScore * weights.attendance / 100)
+        + (attitudeScore * weights.attitude / 100)
+        + (performanceScore * weights.performance / 100);
+    return Math.round(finalScore * 100) / 100;
+}
+
+async function saveAssessmentWeights(weights) {
+    await pool.query(
+        `INSERT INTO settings (key, value) VALUES
+            ('assessment_weight_attendance', $1),
+            ('assessment_weight_attitude', $2),
+            ('assessment_weight_performance', $3)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`,
+        [String(weights.attendance), String(weights.attitude), String(weights.performance)]
+    );
+}
+
+async function recalculateAssessmentScores(weights) {
+    const rows = await pool.query(
+        `SELECT id, attendance_score, attitude_score, performance_score FROM discipline_assessments`
+    );
+    for (const row of rows.rows) {
+        const finalScore = computeFinalScore(
+            parseFloat(row.attendance_score) || 0,
+            parseFloat(row.attitude_score) || 0,
+            parseFloat(row.performance_score) || 0,
+            weights
+        );
+        await pool.query(
+            `UPDATE discipline_assessments
+             SET final_score = $1, grade = $2, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $3`,
+            [finalScore, gradeFromScore(finalScore), row.id]
+        );
+    }
+    return rows.rowCount;
+}
+
+function countWeekdays(startDate, endDate) {
+    const [startYear, startMonth, startDay] = startDate.split('-').map(Number);
+    const [endYear, endMonth, endDay] = endDate.split('-').map(Number);
+    const cursor = new Date(startYear, startMonth - 1, startDay);
+    const end = new Date(endYear, endMonth - 1, endDay);
+    let total = 0;
+    while (cursor <= end) {
+        const day = cursor.getDay();
+        if (day !== 0 && day !== 6) total += 1;
+        cursor.setDate(cursor.getDate() + 1);
+    }
+    return total;
+}
+
 // Get all assessments (with filters)
 router.get('/', authenticateToken, canAssess, async (req, res) => {
     try {
-        const { month, year, user_id } = req.query;
+        const { user_id } = req.query;
         let query = `
             SELECT da.*, u.name as employee_name, u.employee_id as emp_id,
                    ed.department, ed.position,
@@ -20,13 +203,26 @@ router.get('/', authenticateToken, canAssess, async (req, res) => {
         const params = [];
         const conditions = [];
 
-        if (month) {
-            params.push(parseInt(month));
-            conditions.push(`da.period_month = $${params.length}`);
-        }
-        if (year) {
-            params.push(parseInt(year));
-            conditions.push(`da.period_year = $${params.length}`);
+        const hasPeriodFilter = req.query.mode || req.query.month || req.query.year
+            || req.query.start_month || req.query.start_year || req.query.end_month || req.query.end_year
+            || req.query.period_type || req.query.period_month || req.query.period_year;
+
+        if (hasPeriodFilter) {
+            const period = parsePeriodInput(req.query);
+            if (period.error) {
+                return res.status(400).json({ error: period.error });
+            }
+            params.push(period.startDate, period.endDate);
+            conditions.push(`
+                make_date(da.period_year, da.period_month, 1) <= $${params.length}::date
+                AND (
+                    make_date(
+                        COALESCE(da.period_end_year, da.period_year),
+                        COALESCE(da.period_end_month, da.period_month),
+                        1
+                    ) + INTERVAL '1 month' - INTERVAL '1 day'
+                ) >= $${params.length - 1}::date
+            `);
         }
         if (user_id) {
             params.push(parseInt(user_id));
@@ -37,7 +233,7 @@ router.get('/', authenticateToken, canAssess, async (req, res) => {
             query += ` WHERE ${conditions.join(' AND ')}`;
         }
 
-        query += ` ORDER BY da.period_year DESC, da.period_month DESC, u.name ASC`;
+        query += ` ORDER BY da.period_year DESC, da.period_month DESC, da.period_end_year DESC, da.period_end_month DESC, u.name ASC`;
 
         const result = await pool.query(query, params);
         res.json(result.rows);
@@ -47,23 +243,42 @@ router.get('/', authenticateToken, canAssess, async (req, res) => {
     }
 });
 
+router.get('/weights', authenticateToken, canAssess, async (req, res) => {
+    try {
+        const weights = await loadAssessmentWeights();
+        res.json(weights);
+    } catch (error) {
+        console.error('Get assessment weights error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.put('/weights', authenticateToken, canAssess, async (req, res) => {
+    try {
+        const weights = normalizeWeights(req.body);
+        const error = validateWeights(weights);
+        if (error) {
+            return res.status(400).json({ error });
+        }
+        await saveAssessmentWeights(weights);
+        const updated = await recalculateAssessmentScores(weights);
+        res.json({ ...weights, recalculated: updated });
+    } catch (error) {
+        console.error('Update assessment weights error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
 // Calculate discipline score automatically from attendance data
 router.get('/calculate/:userId', authenticateToken, canAssess, async (req, res) => {
     try {
         const { userId } = req.params;
-        const { month, year } = req.query;
-
-        if (!month || !year) {
-            return res.status(400).json({ error: 'Bulan dan tahun harus diisi' });
+        const period = parsePeriodInput(req.query);
+        if (period.error) {
+            return res.status(400).json({ error: period.error });
         }
 
-        const m = parseInt(month);
-        const y = parseInt(year);
-
-        // Get the first and last day of the month
-        const startDate = `${y}-${String(m).padStart(2, '0')}-01`;
-        const lastDay = new Date(y, m, 0).getDate();
-        const endDate = `${y}-${String(m).padStart(2, '0')}-${lastDay}`;
+        const { startDate, endDate } = period;
 
         // Count total working days (exclude weekends and off days)
         const offDaysResult = await pool.query(
@@ -72,13 +287,7 @@ router.get('/calculate/:userId', authenticateToken, canAssess, async (req, res) 
         );
         const offDays = parseInt(offDaysResult.rows[0].count);
 
-        // Calculate weekdays in the month
-        let totalWeekdays = 0;
-        for (let d = 1; d <= lastDay; d++) {
-            const date = new Date(y, m - 1, d);
-            const day = date.getDay();
-            if (day !== 0 && day !== 6) totalWeekdays++; // Exclude Sun & Sat
-        }
+        const totalWeekdays = countWeekdays(startDate, endDate);
         const totalWorkingDays = totalWeekdays - offDays;
 
         // Count present days (days with check_in)
@@ -149,6 +358,7 @@ router.get('/calculate/:userId', authenticateToken, canAssess, async (req, res) 
 
         res.json({
             user: userResult.rows[0] || {},
+            period,
             stats: {
                 total_working_days: totalWorkingDays,
                 present_days: presentDays,
@@ -169,37 +379,37 @@ router.get('/calculate/:userId', authenticateToken, canAssess, async (req, res) 
 router.post('/', authenticateToken, canAssess, async (req, res) => {
     try {
         const {
-            user_id, period_month, period_year,
+            user_id,
             total_working_days, present_days, late_days, absent_days,
             leave_days, overtime_days, attendance_score,
             attitude_score, performance_score, notes
         } = req.body;
 
-        if (!user_id || !period_month || !period_year) {
-            return res.status(400).json({ error: 'User, bulan, dan tahun harus diisi' });
+        if (!user_id) {
+            return res.status(400).json({ error: 'Karyawan harus dipilih' });
         }
 
-        // Calculate final score: attendance 40%, attitude 30%, performance 30%
+        const period = parsePeriodInput(req.body);
+        if (period.error) {
+            return res.status(400).json({ error: period.error });
+        }
+
+        const weights = await loadAssessmentWeights();
         const attScore = parseFloat(attendance_score) || 0;
         const attdScore = parseFloat(attitude_score) || 0;
         const perfScore = parseFloat(performance_score) || 0;
-        const finalScore = (attScore * 0.4) + (attdScore * 0.3) + (perfScore * 0.3);
-
-        // Determine grade
-        let grade = 'E';
-        if (finalScore >= 90) grade = 'A';
-        else if (finalScore >= 80) grade = 'B';
-        else if (finalScore >= 70) grade = 'C';
-        else if (finalScore >= 60) grade = 'D';
+        const finalScore = computeFinalScore(attScore, attdScore, perfScore, weights);
+        const grade = gradeFromScore(finalScore);
 
         // Upsert
         const result = await pool.query(
             `INSERT INTO discipline_assessments 
-             (user_id, period_month, period_year, total_working_days, present_days, late_days,
+             (user_id, period_type, period_month, period_year, period_end_month, period_end_year,
+              total_working_days, present_days, late_days,
               absent_days, leave_days, overtime_days, attendance_score, attitude_score,
               performance_score, final_score, grade, notes, assessed_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-             ON CONFLICT (user_id, period_month, period_year)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+             ON CONFLICT (user_id, period_type, period_year, period_month, period_end_year, period_end_month)
              DO UPDATE SET
                 total_working_days = EXCLUDED.total_working_days,
                 present_days = EXCLUDED.present_days,
@@ -216,10 +426,11 @@ router.post('/', authenticateToken, canAssess, async (req, res) => {
                 assessed_by = EXCLUDED.assessed_by,
                 updated_at = CURRENT_TIMESTAMP
              RETURNING *`,
-            [user_id, period_month, period_year, total_working_days || 0,
+            [user_id, period.period_type, period.period_month, period.period_year,
+                period.period_end_month, period.period_end_year, total_working_days || 0,
                 present_days || 0, late_days || 0, absent_days || 0,
                 leave_days || 0, overtime_days || 0, attScore,
-                attdScore, perfScore, Math.round(finalScore * 100) / 100,
+                attdScore, perfScore, finalScore,
                 grade, notes || null, req.user.id]
         );
 
@@ -238,16 +449,12 @@ router.put('/:id', authenticateToken, canAssess, async (req, res) => {
             attitude_score, performance_score, attendance_score, notes
         } = req.body;
 
+        const weights = await loadAssessmentWeights();
         const attScore = parseFloat(attendance_score) || 0;
         const attdScore = parseFloat(attitude_score) || 0;
         const perfScore = parseFloat(performance_score) || 0;
-        const finalScore = (attScore * 0.4) + (attdScore * 0.3) + (perfScore * 0.3);
-
-        let grade = 'E';
-        if (finalScore >= 90) grade = 'A';
-        else if (finalScore >= 80) grade = 'B';
-        else if (finalScore >= 70) grade = 'C';
-        else if (finalScore >= 60) grade = 'D';
+        const finalScore = computeFinalScore(attScore, attdScore, perfScore, weights);
+        const grade = gradeFromScore(finalScore);
 
         const result = await pool.query(
             `UPDATE discipline_assessments 
@@ -255,7 +462,7 @@ router.put('/:id', authenticateToken, canAssess, async (req, res) => {
                  final_score = $4, grade = $5, notes = $6, assessed_by = $7,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $8 RETURNING *`,
-            [attdScore, perfScore, attScore, Math.round(finalScore * 100) / 100, grade, notes || null, req.user.id, id]
+            [attdScore, perfScore, attScore, finalScore, grade, notes || null, req.user.id, id]
         );
 
         if (result.rows.length === 0) {
@@ -292,16 +499,18 @@ router.get('/employees', authenticateToken, canAssess, async (req, res) => {
         const result = await pool.query(
             `SELECT u.id, u.name, u.employee_id,
                     COALESCE(ed.department, '') AS department,
+                    COALESCE(ed.division, '') AS division,
                     COALESCE(ed.position, '') AS position
              FROM users u
              LEFT JOIN LATERAL (
-                SELECT department, position
+                SELECT department, division, position
                 FROM employee_details
                 WHERE user_id = u.id
                 ORDER BY id DESC
                 LIMIT 1
              ) ed ON true
-             WHERE u.role = 'employee'
+             WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
+               AND COALESCE(u.is_active, true) = true
              ORDER BY u.name`
         );
         res.json(result.rows);

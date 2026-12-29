@@ -16,6 +16,7 @@ import AdminUsers from './pages/AdminUsers';
 import AdminReports from './pages/AdminReports';
 import AdminContractReport from './pages/AdminContractReport';
 import AdminOvertimeReport from './pages/AdminOvertimeReport';
+import AdminStatutoryReport from './pages/AdminStatutoryReport';
 import AdminFaceRegistration from './pages/AdminFaceRegistration';
 import Leaves from './pages/Leaves';
 import AdminLeaves from './pages/AdminLeaves';
@@ -319,6 +320,39 @@ function AppRoutes() {
                     <ProtectedRoute permission="admin.reports" managerOrAdmin>
                         <AppLayout>
                             <AdminOvertimeReport />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/loan-report"
+                element={
+                    <ProtectedRoute permission="admin.reports" managerOrAdmin>
+                        <AppLayout>
+                            <AdminStatutoryReport kind="loans" />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/bpjs-report"
+                element={
+                    <ProtectedRoute permission="admin.reports" managerOrAdmin>
+                        <AppLayout>
+                            <AdminStatutoryReport kind="bpjs" />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/pph-report"
+                element={
+                    <ProtectedRoute permission="admin.reports" managerOrAdmin>
+                        <AppLayout>
+                            <AdminStatutoryReport kind="pph" />
                         </AppLayout>
                     </ProtectedRoute>
                 }

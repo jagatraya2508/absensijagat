@@ -503,6 +503,26 @@ async function ensurePayrollPeriodSchema() {
   `);
 }
 
+async function ensureAssessmentPeriodSchema() {
+  await pool.query(`ALTER TABLE discipline_assessments ADD COLUMN IF NOT EXISTS period_type VARCHAR(10) NOT NULL DEFAULT 'month'`);
+  await pool.query(`ALTER TABLE discipline_assessments ADD COLUMN IF NOT EXISTS period_end_month INTEGER`);
+  await pool.query(`ALTER TABLE discipline_assessments ADD COLUMN IF NOT EXISTS period_end_year INTEGER`);
+  await pool.query(`
+    UPDATE discipline_assessments
+    SET period_end_month = COALESCE(period_end_month, period_month),
+        period_end_year = COALESCE(period_end_year, period_year),
+        period_type = COALESCE(NULLIF(period_type, ''), 'month')
+  `);
+  await pool.query(`ALTER TABLE discipline_assessments DROP CONSTRAINT IF EXISTS discipline_assessments_user_id_period_month_period_year_key`);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS discipline_assessments_period_key
+    ON discipline_assessments (user_id, period_type, period_year, period_month, period_end_year, period_end_month)
+  `);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('assessment_weight_attendance', '40') ON CONFLICT (key) DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('assessment_weight_attitude', '30') ON CONFLICT (key) DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('assessment_weight_performance', '30') ON CONFLICT (key) DO NOTHING`);
+}
+
 async function ensureAppTimezone() {
   await pool.query(`SET TIME ZONE '${APP_TIMEZONE}'`);
 
@@ -545,4 +565,4 @@ async function ensureAppTimezone() {
   }
 }
 
-module.exports = { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAppTimezone };
+module.exports = { pool, ensurePrerequisiteUniques, ensureWorkScheduleSchema, ensurePayrollPeriodSchema, ensureAssessmentPeriodSchema, ensureAppTimezone };

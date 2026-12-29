@@ -500,6 +500,9 @@ CREATE TABLE IF NOT EXISTS discipline_assessments (
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     period_month INTEGER NOT NULL CHECK (period_month BETWEEN 1 AND 12),
     period_year INTEGER NOT NULL,
+    period_type VARCHAR(10) NOT NULL DEFAULT 'month',
+    period_end_month INTEGER,
+    period_end_year INTEGER,
     total_working_days INTEGER DEFAULT 0,
     present_days INTEGER DEFAULT 0,
     late_days INTEGER DEFAULT 0,
@@ -515,7 +518,7 @@ CREATE TABLE IF NOT EXISTS discipline_assessments (
     assessed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, period_month, period_year)
+    UNIQUE(user_id, period_type, period_year, period_month, period_end_year, period_end_month)
 );
 
 CREATE INDEX IF NOT EXISTS idx_assessment_user ON discipline_assessments(user_id);

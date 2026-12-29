@@ -168,6 +168,7 @@ body {
   flex-direction: column;
   padding: 0;
   margin-left: 256px;
+  min-width: 0;
   min-height: 100vh;
   background: var(--theme-bg);
   animation: pageContentFadeIn 0.35s ease-out;
@@ -2750,6 +2751,12 @@ input[type="time"].form-input::-webkit-calendar-picker-indicator {
 .report-export-actions .btn {
   padding: 0.45rem 0.8rem;
   font-size: 0.82rem;
+}
+
+.statutory-report-table th,
+.statutory-report-table td {
+  padding: 0.75rem 0.7rem;
+  white-space: nowrap;
 }
 
 .report-lookup {

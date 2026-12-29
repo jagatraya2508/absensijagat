@@ -466,6 +466,64 @@ export const reportsAPI = {
         if (search) params.set('search', search);
         return downloadAuthenticatedFile(`/reports/export/contracts/excel?${params}`, `laporan-habis-kontrak-${parameter || '3_months'}.xlsx`);
     },
+
+    getLoanReport: ({ status, start_date, end_date, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (status) params.set('status', status);
+        if (start_date) params.set('start_date', start_date);
+        if (end_date) params.set('end_date', end_date);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        const query = params.toString();
+        return request(`/reports/loans${query ? `?${query}` : ''}`);
+    },
+    exportLoanReport: ({ status, start_date, end_date, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (status) params.set('status', status);
+        if (start_date) params.set('start_date', start_date);
+        if (end_date) params.set('end_date', end_date);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        return downloadAuthenticatedFile(`/reports/export/loans/excel?${params}`, 'laporan-pinjaman.xlsx');
+    },
+    getBpjsReport: ({ year, month, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (year) params.set('year', year);
+        if (month) params.set('month', month);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        return request(`/reports/bpjs?${params}`);
+    },
+    exportBpjsReport: ({ year, month, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (year) params.set('year', year);
+        if (month) params.set('month', month);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        return downloadAuthenticatedFile(`/reports/export/bpjs/excel?${params}`, `laporan-bpjs-${year}-${String(month).padStart(2, '0')}.xlsx`);
+    },
+    getPphReport: ({ year, month, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (year) params.set('year', year);
+        if (month) params.set('month', month);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        return request(`/reports/pph?${params}`);
+    },
+    exportPphReport: ({ year, month, department, division, search } = {}) => {
+        const params = new URLSearchParams();
+        if (year) params.set('year', year);
+        if (month) params.set('month', month);
+        if (department) params.set('department', department);
+        if (division) params.set('division', division);
+        if (search) params.set('search', search);
+        return downloadAuthenticatedFile(`/reports/export/pph/excel?${params}`, `laporan-pph-${year}-${String(month).padStart(2, '0')}.xlsx`);
+    },
 };
 
 

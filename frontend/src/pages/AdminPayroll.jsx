@@ -456,7 +456,7 @@ export default function AdminPayroll() {
     return (
         <div>
             <div className="page-header">
-                <h1 className="page-title"><Icon name="Banknote" size={16} inline /> Payroll</h1>
+                <h1 className="page-title"><Icon name="Banknote" size={16} inline /> Perhitungan Gaji</h1>
                 <p className="page-subtitle">Kelola penggajian karyawan dengan kalkulasi BPJS & PPh 21</p>
             </div>
 
