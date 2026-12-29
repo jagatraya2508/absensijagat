@@ -275,6 +275,8 @@ export default function AdminRoles() {
                                             <span className="badge badge-primary">Akses Penuh</span>
                                         ) : role.name === 'kiosk' ? (
                                             <span className="badge badge-warning">Hanya Mode Kiosk</span>
+                                        ) : role.name === 'driver_activity' ? (
+                                            <span className="badge badge-warning">Hanya Aktivitas Driver</span>
                                         ) : (
                                             <span className="badge badge-info">{role.permissions?.length || 0} Menu</span>
                                         )}
@@ -295,7 +297,7 @@ export default function AdminRoles() {
                                             >
                                                 <Icon name="Pencil" size={16} inline /> Edit
                                             </button>
-                                            {role.name !== 'admin' && role.name !== 'kiosk' && (
+                                            {role.name !== 'admin' && role.name !== 'kiosk' && role.name !== 'driver_activity' && (
                                                 <button
                                                     className="btn btn-outline"
                                                     style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', color: 'var(--danger-500)', borderColor: 'rgba(239, 68, 68, 0.2)' }}
@@ -470,6 +472,10 @@ export default function AdminRoles() {
                             ) : editingRole?.name === 'kiosk' ? (
                                 <div className="alert alert-info">
                                     Role <strong>Operator Kiosk</strong> hanya bisa membuka Mode Kiosk. Dipakai untuk tablet di pos security / luar kantor, tanpa akses menu lain.
+                                </div>
+                            ) : editingRole?.name === 'driver_activity' ? (
+                                <div className="alert alert-info">
+                                    Role <strong>Aktivitas Driver</strong> hanya bisa mencatat aktivitas driver di HP. Tidak ada menu absensi, rekap gaji, atau menu lain.
                                 </div>
                             ) : (
                                 <>

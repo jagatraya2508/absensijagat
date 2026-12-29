@@ -561,11 +561,12 @@ router.put('/:id', async (req, res) => {
 
         await client.query('UPDATE roles SET label = $1 WHERE id = $2', [label, id]);
 
-        if (role.name === 'kiosk') {
+        if (role.name === 'kiosk' || role.name === 'driver_activity') {
+            const lockedPermission = role.name === 'kiosk' ? 'admin.kiosk' : 'admin.driver_activities';
             await client.query('DELETE FROM role_permissions WHERE role_id = $1', [id]);
             await client.query(
                 'INSERT INTO role_permissions (role_id, permission_key) VALUES ($1, $2)',
-                [id, 'admin.kiosk']
+                [id, lockedPermission]
             );
         } else if (role.name !== 'admin') {
             await client.query('DELETE FROM role_permissions WHERE role_id = $1', [id]);
@@ -606,7 +607,7 @@ router.delete('/:id', async (req, res) => {
 
         const role = roleResult.rows[0];
 
-        if (role.name === 'admin' || role.name === 'kiosk') {
+        if (role.name === 'admin' || role.name === 'kiosk' || role.name === 'driver_activity') {
             await client.query('ROLLBACK');
             return res.status(403).json({ error: 'Role sistem ini tidak dapat dihapus' });
         }

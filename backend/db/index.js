@@ -461,6 +461,8 @@ async function ensureWorkScheduleSchema() {
   await pool.query(`ALTER TABLE payroll_items ALTER COLUMN overtime_hours TYPE DECIMAL(8,4)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('overtime_calc_unit', 'per_hour') ON CONFLICT (key) DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('overtime_duration_mode', 'full') ON CONFLICT (key) DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('overtime_after_shift_mode', 'required') ON CONFLICT (key) DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('holiday_overtime_request_mode', 'required') ON CONFLICT (key) DO NOTHING`);
 }
 
 async function ensurePayrollPeriodSchema() {

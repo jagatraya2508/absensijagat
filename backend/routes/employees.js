@@ -831,7 +831,7 @@ router.post('/statutory-deductions', authenticateToken, hasPermission('admin.emp
             SELECT u.id, $2, $2, $2, $2, $2, $2, CURRENT_TIMESTAMP
             FROM users u
             WHERE u.id = ANY($1::int[])
-              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
             ON CONFLICT (user_id) DO UPDATE SET
                 bpjs_kes_enrolled = EXCLUDED.bpjs_kes_enrolled,
                 bpjs_jht_enrolled = EXCLUDED.bpjs_jht_enrolled,
@@ -861,7 +861,7 @@ router.get('/insights', authenticateToken, hasPermission('admin.employees'), asy
                 ed.join_date
             FROM users u
             LEFT JOIN employee_details ed ON u.id = ed.user_id
-            WHERE LOWER(COALESCE(u.role, '')) NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+            WHERE LOWER(COALESCE(u.role, '')) NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
               AND COALESCE(u.is_active, true) = true
             ORDER BY u.name ASC
         `);

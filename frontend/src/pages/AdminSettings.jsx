@@ -333,6 +333,7 @@ export default function AdminSettings() {
     const [holidayOtSettings, setHolidayOtSettings] = useState({
         holiday_overtime_enabled: false,
         holiday_overtime_allow_checkin: true,
+        holiday_overtime_request_mode: 'required',
         holiday_overtime_calc_mode: 'multiplier',
         holiday_overtime_rate_sunday: 2.0,
         holiday_overtime_rate_national: 3.0,
@@ -361,6 +362,7 @@ export default function AdminSettings() {
 
     const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
     const [overtimeDurationMode, setOvertimeDurationMode] = useState('full');
+    const [overtimeAfterShiftMode, setOvertimeAfterShiftMode] = useState('required');
     const [overtimeCalcLoading, setOvertimeCalcLoading] = useState(false);
     const [overtimeCalcMessage, setOvertimeCalcMessage] = useState({ type: '', text: '' });
 
@@ -607,6 +609,7 @@ export default function AdminSettings() {
                 setHolidayOtSettings({
                     holiday_overtime_enabled: false,
                     holiday_overtime_allow_checkin: data.holiday_overtime_allow_checkin !== false,
+                    holiday_overtime_request_mode: data.holiday_overtime_request_mode === 'optional' ? 'optional' : 'required',
                     holiday_overtime_calc_mode: data.holiday_overtime_calc_mode || 'multiplier',
                     holiday_overtime_rate_sunday: data.holiday_overtime_rate_sunday !== undefined ? data.holiday_overtime_rate_sunday : 2.0,
                     holiday_overtime_rate_national: data.holiday_overtime_rate_national !== undefined ? data.holiday_overtime_rate_national : 3.0,
@@ -661,6 +664,7 @@ export default function AdminSettings() {
             const data = await settingsAPI.getOvertimeCalc();
             setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour');
             setOvertimeDurationMode(data?.overtime_duration_mode === 'attendance' ? 'attendance' : 'full');
+            setOvertimeAfterShiftMode(data?.overtime_after_shift_mode === 'optional' ? 'optional' : 'required');
         } catch (error) {
             console.error('Failed to load overtime calc settings:', error);
         }
@@ -673,10 +677,12 @@ export default function AdminSettings() {
         try {
             const res = await settingsAPI.updateOvertimeCalc({
                 overtime_calc_unit: overtimeCalcUnit,
-                overtime_duration_mode: overtimeDurationMode
+                overtime_duration_mode: overtimeDurationMode,
+                overtime_after_shift_mode: overtimeAfterShiftMode
             });
             setOvertimeCalcUnit(res.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour');
             setOvertimeDurationMode(res.overtime_duration_mode === 'attendance' ? 'attendance' : 'full');
+            setOvertimeAfterShiftMode(res.overtime_after_shift_mode === 'optional' ? 'optional' : 'required');
             setOvertimeCalcMessage({ type: 'success', text: res.message || 'Pengaturan hitung lembur berhasil disimpan!' });
         } catch (error) {
             setOvertimeCalcMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan satuan hitung lembur' });
@@ -2602,11 +2608,11 @@ export default function AdminSettings() {
                                 <Icon name="Clock" size={18} inline /> Hitungan Lembur
                             </h2>
                             <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', marginTop: '0.25rem', marginBottom: 0 }}>
-                                Atur satuan nilai lembur dan apakah durasi mengikuti pengajuan penuh atau absensi karyawan.
+                                Atur apakah lembur setelah jam kerja wajib pengajuan, satuan nilai lembur, dan dasar durasinya.
                             </p>
                         </div>
-                        <span className={`badge ${overtimeDurationMode === 'attendance' ? 'badge-info' : 'badge-secondary'}`} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
-                            {overtimeCalcUnit === 'per_minute' ? 'Per Menit' : 'Per Jam'} · {overtimeDurationMode === 'attendance' ? 'Ikuti Absensi' : 'Lembur Penuh'}
+                        <span className={`badge ${overtimeAfterShiftMode === 'optional' ? 'badge-warning' : 'badge-secondary'}`} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                            {overtimeAfterShiftMode === 'optional' ? 'Tanpa Pengajuan' : 'Wajib Pengajuan'} · {overtimeCalcUnit === 'per_minute' ? 'Per Menit' : 'Per Jam'}
                         </span>
                     </div>
 
@@ -2617,6 +2623,66 @@ export default function AdminSettings() {
                                 {overtimeCalcMessage.text}
                             </div>
                         )}
+
+                        <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.5rem', display: 'block' }}>
+                            Lembur Setelah Jam Kerja
+                        </label>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                            gap: '1rem',
+                            marginBottom: '1.25rem'
+                        }}>
+                            <div
+                                onClick={() => setOvertimeAfterShiftMode('required')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeAfterShiftMode === 'required' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeAfterShiftMode === 'required' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_after_shift_mode"
+                                        checked={overtimeAfterShiftMode === 'required'}
+                                        onChange={() => setOvertimeAfterShiftMode('required')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Harus Pengajuan</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Lembur setelah jam kerja hanya dihitung jika ada pengajuan yang disetujui. Lembur sebelum shift juga tetap melalui pengajuan.
+                                </div>
+                            </div>
+
+                            <div
+                                onClick={() => setOvertimeAfterShiftMode('optional')}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${overtimeAfterShiftMode === 'optional' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: overtimeAfterShiftMode === 'optional' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="overtime_after_shift_mode"
+                                        checked={overtimeAfterShiftMode === 'optional'}
+                                        onChange={() => setOvertimeAfterShiftMode('optional')}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Tanpa Pengajuan</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Pulang setelah jam kerja otomatis dihitung lembur sesuai aturan masing-masing jadwal: langsung setelah shift atau setelah toleransi menit, plus minimal dan maksimal durasi. Lembur sebelum shift tetap wajib pengajuan.
+                                </div>
+                            </div>
+                        </div>
 
                         <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.5rem', display: 'block' }}>
                             Satuan Nilai Lembur
@@ -2840,11 +2906,11 @@ export default function AdminSettings() {
                                 <Icon name="CalendarCheck" size={18} inline /> Lembur Hari Libur & Tanggal Merah
                             </h2>
                             <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', marginTop: '0.25rem', marginBottom: 0 }}>
-                                Lembur di Hari Minggu, Hari Libur Nasional, atau Off Day hanya terhitung jika ada pengajuan yang disetujui
+                                Atur apakah lembur di Hari Minggu, Hari Libur Nasional, atau Off Day wajib pengajuan, plus tarifnya.
                             </p>
                         </div>
-                        <span className="badge badge-secondary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
-                            Wajib Pengajuan
+                        <span className={`badge ${holidayOtSettings.holiday_overtime_request_mode === 'optional' ? 'badge-warning' : 'badge-secondary'}`} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                            {holidayOtSettings.holiday_overtime_request_mode === 'optional' ? 'Tanpa Pengajuan' : 'Wajib Pengajuan'}
                         </span>
                     </div>
 
@@ -2869,7 +2935,68 @@ export default function AdminSettings() {
                         }}>
                             <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>ℹ️</span>
                             <div style={{ fontSize: '0.875rem', color: 'var(--gray-700, #334155)', lineHeight: 1.5 }}>
-                                <strong>Cara Kerja:</strong> Karyawan tetap bisa absen di hari libur. Jam kerja hari libur tidak otomatis menjadi lembur. Lembur hari libur hanya masuk payroll jika ada pengajuan yang disetujui.
+                                <strong>Cara Kerja:</strong> {holidayOtSettings.holiday_overtime_request_mode === 'optional'
+                                    ? 'Karyawan tetap bisa absen di hari libur. Jika masuk dan pulang, durasi kehadiran dihitung lembur otomatis sesuai minimal dan maksimal pada jadwal kerja. Jika ada pengajuan yang disetujui, yang dipakai adalah pengajuan itu.'
+                                    : 'Karyawan tetap bisa absen di hari libur. Jam kerja hari libur tidak otomatis menjadi lembur. Lembur hari libur hanya masuk payroll jika ada pengajuan yang disetujui.'}
+                            </div>
+                        </div>
+
+                        <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.5rem', display: 'block' }}>
+                            Pengajuan Lembur Hari Libur
+                        </label>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                            gap: '1rem',
+                            marginBottom: '1.25rem'
+                        }}>
+                            <div
+                                onClick={() => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_request_mode: 'required' }))}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${holidayOtSettings.holiday_overtime_request_mode !== 'optional' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: holidayOtSettings.holiday_overtime_request_mode !== 'optional' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="holiday_overtime_request_mode"
+                                        checked={holidayOtSettings.holiday_overtime_request_mode !== 'optional'}
+                                        onChange={() => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_request_mode: 'required' }))}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Harus Pengajuan</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Absen di hari libur tidak otomatis menjadi lembur. Perlu pengajuan dan persetujuan.
+                                </div>
+                            </div>
+                            <div
+                                onClick={() => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_request_mode: 'optional' }))}
+                                style={{
+                                    padding: '1rem',
+                                    borderRadius: 'var(--radius-md, 8px)',
+                                    border: `2px solid ${holidayOtSettings.holiday_overtime_request_mode === 'optional' ? 'var(--primary-color, #4f46e5)' : 'var(--gray-200, #e2e8f0)'}`,
+                                    background: holidayOtSettings.holiday_overtime_request_mode === 'optional' ? 'rgba(79, 70, 229, 0.05)' : '#fff',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                                    <input
+                                        type="radio"
+                                        name="holiday_overtime_request_mode"
+                                        checked={holidayOtSettings.holiday_overtime_request_mode === 'optional'}
+                                        onChange={() => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_request_mode: 'optional' }))}
+                                        style={{ margin: 0 }}
+                                    />
+                                    <strong style={{ fontSize: '0.95rem', color: 'var(--gray-800)' }}>Tanpa Pengajuan</strong>
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', paddingLeft: '1.5rem' }}>
+                                    Jika karyawan absen masuk dan pulang di hari libur, durasinya dihitung lembur memakai minimal dan maksimal jadwal kerjanya.
+                                </div>
                             </div>
                         </div>
 
@@ -2919,7 +3046,7 @@ export default function AdminSettings() {
                                 Metode Nilai / Tarif Lembur Hari Libur
                             </label>
                             <p style={{ fontSize: '0.8rem', color: 'var(--gray-500)', marginTop: 0, marginBottom: '0.75rem' }}>
-                                Tarif ini dipakai saat pengajuan lembur hari libur disetujui. Tanpa pengajuan, jam kerja hari libur tidak dihitung lembur.
+                                Tarif ini dipakai saat lembur hari libur dihitung, baik dari pengajuan yang disetujui maupun dari absensi jika mode tanpa pengajuan aktif.
                             </p>
                             <div style={{
                                 display: 'grid',

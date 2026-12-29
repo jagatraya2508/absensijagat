@@ -812,6 +812,8 @@ INSERT INTO settings (key, value) VALUES ('holiday_overtime_rate_offday', '2.0')
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_sunday', '50000') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_national', '75000') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_offday', '50000') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('overtime_after_shift_mode', 'required') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('holiday_overtime_request_mode', 'required') ON CONFLICT DO NOTHING;
 
 -- Tabel License Info
 CREATE TABLE IF NOT EXISTS license_info (
@@ -845,13 +847,20 @@ VALUES
     ('admin', 'Administrator', true),
     ('employee', 'Karyawan', true),
     ('manager', 'Pimpinan / Manager', true),
-    ('kiosk', 'Operator Kiosk', true)
+    ('kiosk', 'Operator Kiosk', true),
+    ('driver_activity', 'Aktivitas Driver', true)
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO role_permissions (role_id, permission_key)
 SELECT r.id, 'admin.kiosk'
 FROM roles r
 WHERE r.name = 'kiosk'
+ON CONFLICT (role_id, permission_key) DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_key)
+SELECT r.id, 'admin.driver_activities'
+FROM roles r
+WHERE r.name = 'driver_activity'
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
 INSERT INTO role_permissions (role_id, permission_key)

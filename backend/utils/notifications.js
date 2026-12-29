@@ -48,7 +48,7 @@ async function findUsersByAccess(db, { permissionKey, includeManagers, excludeUs
          LEFT JOIN roles r ON r.name = u.role
          LEFT JOIN role_permissions rp ON rp.role_id = r.id AND rp.permission_key = $1
          WHERE u.id <> $2
-           AND COALESCE(u.role, '') <> 'kiosk'
+           AND COALESCE(u.role, '') NOT IN ('kiosk', 'driver_activity')
            AND (
                 u.role = 'admin'
                 OR ($3::boolean AND u.role = 'manager')

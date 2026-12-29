@@ -263,7 +263,7 @@ export default function AdminDriverActivities() {
         <div>
             <div className="page-header">
                 <h1 className="page-title"><Icon name="Truck" size={16} inline /> Aktivitas Driver</h1>
-                <p className="page-subtitle">Kelola aktivitas harian driver — Subuh, RIT, dan Menginap</p>
+                <p className="page-subtitle">Kelola aktivitas harian driver — Subuh, RIT, dan Menginap. Untuk pencatatan di HP, buka menu Catat Aktivitas Driver & Kenek.</p>
             </div>
 
             {success && (

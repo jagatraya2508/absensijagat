@@ -200,7 +200,7 @@ router.get('/colleagues', authenticateToken, async (req, res) => {
             SELECT u.id, u.name, u.employee_id, ed.department, ed.position
             FROM users u
             LEFT JOIN employee_details ed ON ed.user_id = u.id
-            WHERE u.id != $1 AND u.role != 'kiosk'
+            WHERE u.id != $1 AND u.role NOT IN ('kiosk', 'driver_activity')
             ORDER BY u.name ASC
         `, [req.user.id]);
         res.json(result.rows);

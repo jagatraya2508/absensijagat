@@ -227,6 +227,7 @@ export default function AdminOvertimeReport() {
                         <select className="form-input form-select" value={source} onChange={(e) => setSource(e.target.value)}>
                             <option value="all">Semua Sumber</option>
                             <option value="spl">Pengajuan Lembur</option>
+                            <option value="auto">Lembur Otomatis</option>
                             <option value="record">Catatan / Libur</option>
                         </select>
                     </div>

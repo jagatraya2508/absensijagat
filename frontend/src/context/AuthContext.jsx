@@ -41,6 +41,7 @@ export function AuthProvider({ children }) {
         if (!user) return false;
         if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'superadmin') return true;
         if (user.role === 'kiosk') return permissionKey === 'admin.kiosk';
+        if (user.role === 'driver_activity') return permissionKey === 'admin.driver_activities';
         if (!user.permissions) return false;
         return user.permissions.includes(permissionKey);
     }
@@ -57,6 +58,16 @@ export function AuthProvider({ children }) {
         return user?.role === 'kiosk';
     }
 
+    function isDriverActivityOnly() {
+        return user?.role === 'driver_activity';
+    }
+
+    function restrictedHomePath() {
+        if (user?.role === 'kiosk') return '/kiosk';
+        if (user?.role === 'driver_activity') return '/driver-activity';
+        return null;
+    }
+
     async function updateHiddenMenus(newHiddenMenus) {
         try {
             const res = await authAPI.updateMenuPreferences(newHiddenMenus);
@@ -69,7 +80,7 @@ export function AuthProvider({ children }) {
     }
 
     return (
-        <AuthContext.Provider value={{ user, loading, login, logout, setUser, hasPermission, isKioskOnly, isSuperAdmin, isAdminUser, updateHiddenMenus }}>
+        <AuthContext.Provider value={{ user, loading, login, logout, setUser, hasPermission, isKioskOnly, isDriverActivityOnly, restrictedHomePath, isSuperAdmin, isAdminUser, updateHiddenMenus }}>
             {children}
         </AuthContext.Provider>
     );

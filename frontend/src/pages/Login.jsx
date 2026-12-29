@@ -43,7 +43,8 @@ export default function Login() {
 
         try {
             const data = await login(employeeId, password);
-            navigate(data?.user?.role === 'kiosk' ? '/kiosk' : '/');
+            const role = data?.user?.role;
+            navigate(role === 'kiosk' ? '/kiosk' : role === 'driver_activity' ? '/driver-activity' : '/');
         } catch (err) {
             setError(err.message || 'Login gagal. Periksa kembali User ID dan password.');
         } finally {

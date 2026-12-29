@@ -41,6 +41,8 @@ export default function Overtime() {
     const EMP_PAGE_SIZE = 8;
     const [empPage, setEmpPage] = useState(1);
     const [overtimeCalcUnit, setOvertimeCalcUnit] = useState('per_hour');
+    const [afterShiftMode, setAfterShiftMode] = useState('required');
+    const [holidayRequestMode, setHolidayRequestMode] = useState('required');
     const [isHolidayDate, setIsHolidayDate] = useState(false);
     const [holidayName, setHolidayName] = useState('');
 
@@ -100,8 +102,16 @@ export default function Overtime() {
         fetchDepartments();
         fetchEmployees();
         settingsAPI.getOvertimeCalc()
-            .then((data) => setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour'))
-            .catch(() => setOvertimeCalcUnit('per_hour'));
+            .then((data) => {
+                setOvertimeCalcUnit(data?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour');
+                setAfterShiftMode(data?.overtime_after_shift_mode === 'optional' ? 'optional' : 'required');
+                setHolidayRequestMode(data?.holiday_overtime_request_mode === 'optional' ? 'optional' : 'required');
+            })
+            .catch(() => {
+                setOvertimeCalcUnit('per_hour');
+                setAfterShiftMode('required');
+                setHolidayRequestMode('required');
+            });
 
         const afterPrint = () => setPrintData(null);
         window.addEventListener('afterprint', afterPrint);
@@ -450,7 +460,11 @@ export default function Overtime() {
         <div className={`fade-in ${printData ? 'hide-when-printing-spl' : ''}`}>
             <div className="page-header">
                 <h1 className="page-title"><Icon name="Clock" size={16} inline /> Pengajuan Lembur (SPL)</h1>
-                <p className="page-subtitle">Ajukan dan pantau status surat perintah lembur Anda</p>
+                <p className="page-subtitle">
+                    {afterShiftMode === 'optional'
+                        ? 'Lembur sebelum shift tetap diajukan di sini. Lembur setelah jam kerja dihitung otomatis dari jam pulang sesuai aturan jadwal.'
+                        : 'Ajukan dan pantau status surat perintah lembur Anda'}
+                </p>
             </div>
 
             {message.text && (
@@ -590,7 +604,9 @@ export default function Overtime() {
                                         onChange={e => setOtForm(f => ({ ...f, date: e.target.value }))} />
                                     {isHolidayDate && (
                                         <div style={{ fontSize: '0.8rem', color: 'var(--gray-600)', marginTop: '0.35rem' }}>
-                                            {holidayName || 'Hari libur'}: jam lembur boleh mencakup jam kerja. Lembur tetap harus diajukan dan disetujui.
+                                            {holidayName || 'Hari libur'}: jam lembur boleh mencakup jam kerja. {holidayRequestMode === 'optional'
+                                                ? 'Jika tidak ada pengajuan, durasi absensi hari libur dihitung lembur otomatis.'
+                                                : 'Lembur tetap harus diajukan dan disetujui.'}
                                         </div>
                                     )}
                                 </div>

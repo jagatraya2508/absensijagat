@@ -1653,6 +1653,9 @@ export default function AdminWorkSchedule() {
                         {/* Overtime Rule */}
                         <div style={{ margin: '1.5rem 0', padding: '1rem', background: 'rgba(245,158,11,0.05)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(245,158,11,0.15)' }}>
                             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--warning-500)', marginBottom: '1rem' }}><Icon name="Clock" size={16} inline /> Aturan Lembur</h3>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--gray-600)', marginTop: '-0.5rem', marginBottom: '1rem' }}>
+                                Dipakai saat pengaturan lembur tanpa pengajuan aktif. Toleransi, minimal, dan maksimal mengikuti jadwal ini. Lembur sebelum shift tetap melalui pengajuan.
+                            </p>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '0.75rem' }}>
                                 <div className="form-group" style={{ marginBottom: 0 }}>
                                     <label className="form-label" style={{ fontSize: '0.75rem' }}>Tipe Lembur</label>

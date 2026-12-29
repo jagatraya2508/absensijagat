@@ -52,7 +52,8 @@ export default function AdminUsers() {
                 { id: 2, name: 'admin', label: 'Admin' },
                 { id: 3, name: 'manager', label: 'Pimpinan / Manager' },
                 { id: 4, name: 'employee', label: 'Karyawan' },
-                { id: 5, name: 'kiosk', label: 'Operator Kiosk' }
+                { id: 5, name: 'kiosk', label: 'Operator Kiosk' },
+                { id: 6, name: 'driver_activity', label: 'Aktivitas Driver' }
             ];
             setUsers(usersData);
             setRoles(Array.isArray(rolesData) && rolesData.length > 0 ? rolesData : defaultRolesFallback);
@@ -171,7 +172,7 @@ export default function AdminUsers() {
     async function handleRoleChange(user, newRole) {
         if (newRole === user.role) return;
 
-        const roleLabels = { super_admin: 'Super Admin', superadmin: 'Super Admin', admin: 'Admin', manager: 'Pimpinan / Manager', employee: 'Karyawan', kiosk: 'Operator Kiosk' };
+        const roleLabels = { super_admin: 'Super Admin', superadmin: 'Super Admin', admin: 'Admin', manager: 'Pimpinan / Manager', employee: 'Karyawan', kiosk: 'Operator Kiosk', driver_activity: 'Aktivitas Driver' };
         const confirmed = confirm(
             `Ubah role ${user.name} dari "${roleLabels[user.role]}" menjadi "${roleLabels[newRole]}"?`
         );
@@ -217,6 +218,7 @@ export default function AdminUsers() {
         if (role === 'admin') return 'Admin';
         if (role === 'manager') return 'Pimpinan / Manager';
         if (role === 'kiosk') return 'Operator Kiosk';
+        if (role === 'driver_activity') return 'Aktivitas Driver';
         if (role === 'employee') return 'Karyawan';
         return role || 'Karyawan';
     }

@@ -108,6 +108,9 @@ function normalizeRoleName(value, roles) {
         kiosk: 'kiosk',
         'operator kiosk': 'kiosk',
         'mode kiosk': 'kiosk',
+        driver_activity: 'driver_activity',
+        'aktivitas driver': 'driver_activity',
+        'operator driver': 'driver_activity',
     };
     const mapped = aliases[lower] || lower;
     const byName = roles.find(r => r.name.toLowerCase() === mapped);
@@ -123,6 +126,7 @@ const DEFAULT_ROLES = [
     { name: 'manager', label: 'Pimpinan / Manager' },
     { name: 'employee', label: 'Karyawan' },
     { name: 'kiosk', label: 'Operator Kiosk' },
+    { name: 'driver_activity', label: 'Aktivitas Driver' },
 ];
 
 async function getImportRoles() {

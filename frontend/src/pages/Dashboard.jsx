@@ -352,6 +352,12 @@ export default function Dashboard() {
                         <MenuIcon name="Camera" className="bg-blue-100 text-blue-600" />
                         <span className="menu-label">Absensi</span>
                     </Link>
+                    {hasPermission('admin.driver_activities') && (
+                        <Link to="/driver-activity" className="menu-item">
+                            <MenuIcon name="Truck" className="bg-orange-100 text-orange-600" />
+                            <span className="menu-label">Catat Driver</span>
+                        </Link>
+                    )}
                     {/* Kiosk Mode */}
                     {hasPermission('admin.kiosk') && (
                         <Link to="/kiosk" className="menu-item">

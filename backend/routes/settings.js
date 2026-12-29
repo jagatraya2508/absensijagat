@@ -690,12 +690,14 @@ router.put('/attendance-location', authenticateToken, hasPermission('admin.setti
 // ========== OVERTIME CALCULATION UNIT ==========
 router.get('/overtime-calc', authenticateToken, async (req, res) => {
     try {
-        const result = await pool.query(`SELECT key, value FROM settings WHERE key IN ('overtime_calc_unit', 'overtime_duration_mode')`);
+        const result = await pool.query(`SELECT key, value FROM settings WHERE key IN ('overtime_calc_unit', 'overtime_duration_mode', 'overtime_after_shift_mode', 'holiday_overtime_request_mode')`);
         const map = {};
         result.rows.forEach((row) => { map[row.key] = row.value; });
         res.json({
             overtime_calc_unit: map.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour',
-            overtime_duration_mode: map.overtime_duration_mode === 'attendance' ? 'attendance' : 'full'
+            overtime_duration_mode: map.overtime_duration_mode === 'attendance' ? 'attendance' : 'full',
+            overtime_after_shift_mode: map.overtime_after_shift_mode === 'optional' ? 'optional' : 'required',
+            holiday_overtime_request_mode: map.holiday_overtime_request_mode === 'optional' ? 'optional' : 'required'
         });
     } catch (error) {
         console.error('Get overtime calc settings error:', error);
@@ -707,6 +709,7 @@ router.put('/overtime-calc', authenticateToken, hasPermission('admin.settings'),
     try {
         const overtime_calc_unit = req.body?.overtime_calc_unit === 'per_minute' ? 'per_minute' : 'per_hour';
         const overtime_duration_mode = req.body?.overtime_duration_mode === 'attendance' ? 'attendance' : 'full';
+        const overtime_after_shift_mode = req.body?.overtime_after_shift_mode === 'optional' ? 'optional' : 'required';
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ('overtime_calc_unit', $1)
              ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
@@ -717,10 +720,16 @@ router.put('/overtime-calc', authenticateToken, hasPermission('admin.settings'),
              ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
             [overtime_duration_mode]
         );
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('overtime_after_shift_mode', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [overtime_after_shift_mode]
+        );
         res.json({
             message: 'Pengaturan hitung lembur berhasil disimpan',
             overtime_calc_unit,
-            overtime_duration_mode
+            overtime_duration_mode,
+            overtime_after_shift_mode
         });
     } catch (error) {
         console.error('Update overtime calc settings error:', error);
@@ -741,12 +750,14 @@ router.get('/holiday-overtime', authenticateToken, hasPermission('admin.settings
                 'holiday_overtime_rate_offday',
                 'holiday_overtime_fixed_sunday',
                 'holiday_overtime_fixed_national',
-                'holiday_overtime_fixed_offday'
+                'holiday_overtime_fixed_offday',
+                'holiday_overtime_request_mode'
             )`
         );
         const config = {
             holiday_overtime_enabled: false,
             holiday_overtime_allow_checkin: true,
+            holiday_overtime_request_mode: 'required',
             holiday_overtime_calc_mode: 'multiplier',
             holiday_overtime_rate_sunday: 2.0,
             holiday_overtime_rate_national: 3.0,
@@ -765,6 +776,7 @@ router.get('/holiday-overtime', authenticateToken, hasPermission('admin.settings
             else if (r.key === 'holiday_overtime_fixed_sunday') config.holiday_overtime_fixed_sunday = parseFloat(r.value) || 50000;
             else if (r.key === 'holiday_overtime_fixed_national') config.holiday_overtime_fixed_national = parseFloat(r.value) || 75000;
             else if (r.key === 'holiday_overtime_fixed_offday') config.holiday_overtime_fixed_offday = parseFloat(r.value) || 50000;
+            else if (r.key === 'holiday_overtime_request_mode') config.holiday_overtime_request_mode = r.value === 'optional' ? 'optional' : 'required';
         });
         res.json(config);
     } catch (error) {
@@ -784,7 +796,8 @@ router.put('/holiday-overtime', authenticateToken, hasPermission('admin.settings
             holiday_overtime_rate_offday,
             holiday_overtime_fixed_sunday,
             holiday_overtime_fixed_national,
-            holiday_overtime_fixed_offday
+            holiday_overtime_fixed_offday,
+            holiday_overtime_request_mode
         } = req.body;
 
         const upsert = async (key, value) => {
@@ -796,8 +809,10 @@ router.put('/holiday-overtime', authenticateToken, hasPermission('admin.settings
         };
 
         const calcMode = holiday_overtime_calc_mode === 'fixed' ? 'fixed' : 'multiplier';
+        const requestMode = holiday_overtime_request_mode === 'optional' ? 'optional' : 'required';
 
         await upsert('holiday_overtime_enabled', 'false');
+        await upsert('holiday_overtime_request_mode', requestMode);
         await upsert('holiday_overtime_allow_checkin', holiday_overtime_allow_checkin !== false ? 'true' : 'false');
         await upsert('holiday_overtime_calc_mode', calcMode);
         await upsert('holiday_overtime_rate_sunday', Math.max(0.1, parseFloat(holiday_overtime_rate_sunday) || 2.0));
@@ -811,6 +826,7 @@ router.put('/holiday-overtime', authenticateToken, hasPermission('admin.settings
             message: 'Pengaturan lembur hari libur berhasil disimpan',
             holiday_overtime_enabled: false,
             holiday_overtime_allow_checkin: holiday_overtime_allow_checkin !== false,
+            holiday_overtime_request_mode: requestMode,
             holiday_overtime_calc_mode: calcMode,
             holiday_overtime_rate_sunday: Math.max(0.1, parseFloat(holiday_overtime_rate_sunday) || 2.0),
             holiday_overtime_rate_national: Math.max(0.1, parseFloat(holiday_overtime_rate_national) || 3.0),

@@ -64,7 +64,7 @@ function driverPickerWhere(config, params) {
     }
     params.push(selected);
     return `COALESCE(u.is_active, true) = true
-        AND COALESCE(u.role, '') NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+        AND COALESCE(u.role, '') NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
         AND LOWER(TRIM(ed.${column})) = ANY($${params.length}::text[])`;
 }
 

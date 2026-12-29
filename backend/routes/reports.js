@@ -16,6 +16,7 @@ const {
 } = require('../utils/overtimeCalc');
 const { todayInAppTz, shiftDateOnly } = require('../utils/appTime');
 const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
+const { applyAutoOvertimeToRows, listAutoOvertimeDays } = require('../utils/autoOvertime');
 const requireReportPermission = hasPermission('admin.reports');
 
 function canViewReports(req, res, next) {
@@ -41,7 +42,7 @@ router.get('/employees', authenticateToken, canViewReports, async (req, res) => 
                 ORDER BY id DESC
                 LIMIT 1
              ) ed ON true
-             WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true
+             WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true
              ORDER BY u.name`
         );
         res.json(result.rows);
@@ -158,7 +159,7 @@ async function applyOvertimeCalcToRows(rows) {
     for (const row of resolved) {
         row.overtime_hours = resolveReportHours(row, unit, durationMode);
     }
-    return resolved;
+    return applyAutoOvertimeToRows(resolved);
 }
 
 async function fetchAttendanceRows(start, end, userId = null) {
@@ -281,7 +282,7 @@ async function fetchAttendanceRows(start, end, userId = null) {
             ORDER BY id DESC
             LIMIT 1
         ) ot_rec ON true
-        WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true ${userFilter}
+        WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true ${userFilter}
         ORDER BY d.day, u.name`,
         params
     );
@@ -366,7 +367,7 @@ router.get('/monthly', authenticateToken, canViewReports, async (req, res) => {
       ) ed ON true
       LEFT JOIN attendance_records ar ON u.id = ar.user_id 
         AND DATE(ar.recorded_at) BETWEEN $1 AND $2
-      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true
+      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true
       GROUP BY u.id, u.employee_id, u.name, ed.department, ed.division
       ORDER BY u.name`,
             [startDate, endDate]
@@ -450,7 +451,7 @@ router.get('/employee/:id/days', authenticateToken, canViewReports, async (req, 
                 SELECT department, division FROM employee_details
                 WHERE user_id = u.id ORDER BY id DESC LIMIT 1
              ) ed ON true
-             WHERE u.id = $1 AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true`,
+             WHERE u.id = $1 AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true`,
             [req.params.id]
         );
         if (userResult.rows.length === 0) {
@@ -650,7 +651,7 @@ router.get('/export/monthly/pdf', authenticateToken, canViewReports, async (req,
       FROM users u
       LEFT JOIN attendance_records ar ON u.id = ar.user_id 
         AND DATE(ar.recorded_at) BETWEEN $1 AND $2
-      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true
+      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true
       GROUP BY u.id, u.employee_id, u.name
       ORDER BY u.name`,
             [startDate, endDate]
@@ -747,7 +748,7 @@ router.get('/export/monthly/excel', authenticateToken, canViewReports, async (re
       FROM users u
       LEFT JOIN attendance_records ar ON u.id = ar.user_id 
         AND DATE(ar.recorded_at) BETWEEN $1 AND $2
-      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true
+      WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true
       GROUP BY u.id, u.employee_id, u.name
       ORDER BY u.name`,
             [startDate, endDate]
@@ -1214,7 +1215,7 @@ router.get('/history', authenticateToken, canViewReports, async (req, res) => {
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
-            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true ${userFilter}
+            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true ${userFilter}
                 AND (ci.id IS NOT NULL OR co.id IS NOT NULL OR uod.id IS NOT NULL OR lr.id IS NOT NULL OR ot_req.hours IS NOT NULL OR ot_rec.hours IS NOT NULL)
             ORDER BY d.date DESC, u.name ASC`,
             params
@@ -1326,7 +1327,7 @@ router.get('/export/history/pdf', authenticateToken, canViewReports, async (req,
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
-            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true ${userFilter}
+            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true ${userFilter}
                 AND (ci.id IS NOT NULL OR co.id IS NOT NULL OR uod.id IS NOT NULL OR lr.id IS NOT NULL OR ot_req.hours IS NOT NULL OR ot_rec.hours IS NOT NULL)
             ORDER BY d.date DESC, u.name ASC`,
             params
@@ -1521,7 +1522,7 @@ router.get('/export/history/excel', authenticateToken, canViewReports, async (re
                 ORDER BY id DESC
                 LIMIT 1
             ) ot_rec ON true
-            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk') AND COALESCE(u.is_active, true) = true ${userFilter}
+            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity') AND COALESCE(u.is_active, true) = true ${userFilter}
                 AND (ci.id IS NOT NULL OR co.id IS NOT NULL OR uod.id IS NOT NULL OR lr.id IS NOT NULL OR ot_req.hours IS NOT NULL OR ot_rec.hours IS NOT NULL)
             ORDER BY d.date DESC, u.name ASC`,
             params
@@ -2089,7 +2090,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
         return attendanceCache.get(key);
     }
 
-    if (source !== 'record') {
+    if (source !== 'record' && source !== 'auto') {
         const splResult = await pool.query(`
             SELECT
                 u.id AS user_id,
@@ -2126,7 +2127,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
             WHERE otr.date >= $1::date
               AND otr.date <= $2::date
               AND otr.status IN ('approved', 'completed')
-              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
               ${filterSql}
             ORDER BY otr.date, u.name, otr.overtime_start
         `, params);
@@ -2192,7 +2193,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
         }
     }
 
-    if (source !== 'spl') {
+    if (source !== 'spl' && source !== 'auto') {
         const recResult = await pool.query(`
             SELECT
                 o.id,
@@ -2221,7 +2222,7 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
               AND o.date <= $2::date
               AND o.status = 'approved'
               AND COALESCE(o.description, '') NOT LIKE 'Lembur otomatis%'
-              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+              AND u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
               ${filterSql}
             ORDER BY o.date, u.name
         `, params);
@@ -2272,6 +2273,105 @@ async function fetchOvertimeReport({ start, end, department, division, search, s
         }
     }
 
+    if (source === 'all' || source === 'auto') {
+        const employeeParams = [];
+        let employeeFilterSql = '';
+        if (department) {
+            employeeParams.push(department);
+            employeeFilterSql += ` AND COALESCE(ed.department, '') = $${employeeParams.length}`;
+        }
+        if (division) {
+            employeeParams.push(division);
+            employeeFilterSql += ` AND COALESCE(ed.division, '') = $${employeeParams.length}`;
+        }
+        if (search) {
+            employeeParams.push(`%${search}%`);
+            employeeFilterSql += ` AND (u.name ILIKE $${employeeParams.length} OR u.employee_id ILIKE $${employeeParams.length})`;
+        }
+
+        const employeeResult = await pool.query(`
+            SELECT
+                u.id AS user_id,
+                u.employee_id,
+                u.name,
+                COALESCE(ed.department, '') AS department,
+                COALESCE(ed.division, '') AS division,
+                COALESCE(ed.overtime_rate, 50000) AS overtime_rate
+            FROM users u
+            LEFT JOIN LATERAL (
+                SELECT department, division, overtime_rate
+                FROM employee_details
+                WHERE user_id = u.id
+                ORDER BY id DESC
+                LIMIT 1
+            ) ed ON true
+            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
+              AND COALESCE(u.is_active, true) = true
+              ${employeeFilterSql}
+            ORDER BY u.name
+        `, employeeParams);
+
+        const employeeMap = new Map(employeeResult.rows.map((row) => [row.user_id, row]));
+        const autoDays = await listAutoOvertimeDays({
+            db: pool,
+            userIds: employeeResult.rows.map((row) => row.user_id),
+            start,
+            end,
+            unit
+        });
+
+        for (const day of autoDays) {
+            const employee = employeeMap.get(day.user_id);
+            if (!employee) continue;
+            const billedHours = roundHours(day.hours, unit);
+            const billedMinutes = minutesFromHours(billedHours);
+            const baseHourlyRate = parseFloat(employee.overtime_rate) || 50000;
+            const holidayPay = day.kind === 'holiday'
+                ? holidayPayForType(day.holiday?.holidayType, baseHourlyRate, holidaySettings)
+                : { rate: baseHourlyRate, multiplier: null };
+            const hourlyRate = holidayPay.rate;
+            const multiplier = holidayPay.multiplier == null
+                ? (parseFloat(day.rule?.rate_multiplier) || 1.5)
+                : holidayPay.multiplier;
+            const amount = calcOvertimeAmount(billedHours, hourlyRate, multiplier, unit);
+
+            records.push({
+                source: 'auto',
+                source_label: day.kind === 'holiday' ? 'Lembur Otomatis Libur' : 'Lembur Otomatis',
+                user_id: day.user_id,
+                employee_id: employee.employee_id,
+                name: employee.name,
+                department: employee.department,
+                division: employee.division,
+                date: day.date,
+                spl_number: '-',
+                status: 'approved',
+                category: day.category,
+                shift_name: day.shift?.shift_name || '-',
+                overtime_start: day.start,
+                overtime_end: day.end,
+                requested_hours: billedHours,
+                requested_duration: formatOvertimeDuration(billedHours),
+                check_in: formatClock(day.check_in),
+                check_out: formatClock(day.check_out),
+                billed_hours: billedHours,
+                billed_minutes: billedMinutes,
+                billed_duration: formatOvertimeDuration(billedHours),
+                calc_unit: unit,
+                calc_unit_label: unit === 'per_minute' ? 'Per menit' : 'Per jam',
+                duration_mode: 'attendance',
+                duration_mode_label: 'Ikuti jam pulang',
+                hourly_rate: hourlyRate,
+                rate_multiplier: multiplier,
+                effective_hourly_rate: hourlyRate * multiplier,
+                minute_rate: (hourlyRate * multiplier) / 60,
+                amount,
+                formula: buildOvertimeFormula({ unit, hours: billedHours, minutes: billedMinutes, hourlyRate, multiplier, amount }),
+                reason: day.reason
+            });
+        }
+    }
+
     records.sort((a, b) => `${a.date}${a.name}`.localeCompare(`${b.date}${b.name}`));
 
     const summary = {
@@ -2309,7 +2409,7 @@ function overtimeReportFilters(req) {
         department: req.query.department || '',
         division: req.query.division || '',
         search: req.query.search || '',
-        source: ['spl', 'record'].includes(req.query.source) ? req.query.source : 'all'
+        source: ['spl', 'record', 'auto'].includes(req.query.source) ? req.query.source : 'all'
     };
 }
 

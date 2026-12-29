@@ -7,6 +7,7 @@ const { authenticateToken, hasPermission } = require('../middleware/auth');
 const { buildSlipSections, resolvePayslipLayout } = require('../utils/payslipFields');
 const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
 const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
+const { sumAutoOvertime } = require('../utils/autoOvertime');
 const canManagePayroll = hasPermission('admin.payroll');
 
 async function weeksWorkedInMonth(client, userId, year, month) {
@@ -204,6 +205,7 @@ function getPTKP(taxStatus) {
 }
 
 // Approved manual records plus approved pengajuan lembur (SPL).
+// If admin enables lembur tanpa pengajuan, after-shift or holiday attendance is added automatically.
 // SPL hours use actual hours when filled, otherwise duration from start/end.
 // Amount follows overtime_calc_unit: per hour uses tarif/jam, per minute uses tarif/jam ÷ 60.
 async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyRate) {
@@ -284,6 +286,10 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
             calcUnit
         );
     }
+
+    const auto = await sumAutoOvertime(client, userId, rangeStart, rangeEnd, hourlyRate);
+    hours += auto.hours;
+    amount += auto.amount;
 
     return {
         hours: roundHours(hours, calcUnit),
@@ -455,7 +461,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             FROM users u
             LEFT JOIN employee_details ed ON u.id = ed.user_id
             LEFT JOIN positions pos ON LOWER(TRIM(COALESCE(ed.position, ''))) = LOWER(TRIM(pos.name))
-            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk')
+            WHERE u.role NOT IN ('admin', 'super_admin', 'superadmin', 'kiosk', 'driver_activity')
               AND COALESCE(u.is_active, true) = true
         `);
         const payrollEmployees = employees.rows.filter((emp) => {

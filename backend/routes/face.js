@@ -130,7 +130,7 @@ router.get('/users-status', authenticateToken, hasPermission('admin.face_registr
             SELECT id, employee_id, name, role,
                    CASE WHEN face_descriptor IS NOT NULL THEN true ELSE false END as has_face
             FROM users 
-            WHERE COALESCE(role, '') NOT IN ('kiosk')
+            WHERE COALESCE(role, '') NOT IN ('kiosk', 'driver_activity')
             ORDER BY name
         `);
 

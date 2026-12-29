@@ -5,7 +5,7 @@ import { useSettings } from '../context/SettingsContext';
 import Icon from './Icon';
 
 export default function Sidebar({ isOpen = false, onNavigate }) {
-    const { user, logout, hasPermission, isKioskOnly, isSuperAdmin, updateHiddenMenus } = useAuth();
+    const { user, logout, hasPermission, isKioskOnly, isDriverActivityOnly, isSuperAdmin, updateHiddenMenus } = useAuth();
     const { settings, companyName } = useSettings();
     const navigate = useNavigate();
     const location = useLocation();
@@ -24,6 +24,8 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     }
 
     const kioskOnly = isKioskOnly();
+    const driverOnly = isDriverActivityOnly();
+    const restrictedOnly = kioskOnly || driverOnly;
     const isSuper = isSuperAdmin ? isSuperAdmin() : (user?.role === 'super_admin' || user?.role === 'superadmin');
     const isAdmin = user?.role === 'admin';
     const hiddenMenus = Array.isArray(user?.hidden_menus) ? user.hidden_menus : [];
@@ -54,9 +56,12 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
 
     const menuItemsTop = kioskOnly
         ? [{ path: '/kiosk', icon: 'Monitor', label: 'Mode Kiosk' }]
+        : driverOnly
+        ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }]
         : [
         { path: '/', icon: 'LayoutDashboard', label: 'Dashboard' },
         { path: '/attendance', icon: 'Camera', label: 'Absensi' },
+        ...(hasPermission('admin.driver_activities') ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }] : []),
         ...(hasPermission('admin.kiosk') ? [{ path: '/kiosk', icon: 'Monitor', label: 'Mode Kiosk' }] : []),
         { path: '/overtime', icon: 'Clock', label: 'Pengajuan Lembur' },
         { path: '/manual-attendance', icon: 'ClipboardPen', label: 'Pengajuan Absen' },
@@ -66,7 +71,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
         ...((user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') ? [{ path: '/driver-tracking', icon: 'MapPin', label: 'Tracking' }] : []),
     ];
 
-    const menuItemsBottom = kioskOnly ? [] : [
+    const menuItemsBottom = restrictedOnly ? [] : [
         ...(hasPermission('admin.assets') ? [{ path: '/admin/assets', icon: 'Package', label: 'Manajemen Aset' }] : []),
         { path: '/change-password', icon: 'User', label: 'Profil Saya' },
     ];
@@ -186,7 +191,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
 
                 <nav className="sidebar-nav">
                     {/* Admin Personal Menu Customization Button - Modern Aesthetic Card */}
-                    {isAdmin && !kioskOnly && (
+                    {isAdmin && !restrictedOnly && (
                         <div style={{ padding: '0.2rem 0.25rem 0.85rem 0.25rem' }}>
                             <button
                                 type="button"
@@ -295,7 +300,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                     ))}
 
                     {/* Laporan Kerja Submenu */}
-                    {!kioskOnly && visibleLaporanKerjaItems.length > 0 && (
+                    {!restrictedOnly && visibleLaporanKerjaItems.length > 0 && (
                         <>
                             <div
                                 onClick={() => toggleMenu('laporanKerja')}
@@ -350,7 +355,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         </NavLink>
                     ))}
 
-                    {(visiblePimpinanItems.length > 0 || visibleSupirKendaraanItems.length > 0 || visiblePersetujuanItems.length > 0 || visibleStandardReportItems.length > 0) && !kioskOnly && (
+                    {(visiblePimpinanItems.length > 0 || visibleSupirKendaraanItems.length > 0 || visiblePersetujuanItems.length > 0 || visibleStandardReportItems.length > 0) && !restrictedOnly && (
                         <>
                             <div className="sidebar-section">
                                 <span>Task Pimpinan</span>
@@ -492,7 +497,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         </>
                     )}
 
-                    {(visibleMasterItems.length > 0 || visibleAdminItems.length > 0) && !kioskOnly && (
+                    {(visibleMasterItems.length > 0 || visibleAdminItems.length > 0) && !restrictedOnly && (
                         <>
                             <div className="sidebar-section">
                                 <span>Admin</span>
@@ -581,6 +586,8 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                                 'Pimpinan / Manager'
                             ) : user?.role === 'kiosk' ? (
                                 'Operator Kiosk'
+                            ) : user?.role === 'driver_activity' ? (
+                                'Aktivitas Driver'
                             ) : (
                                 'Karyawan'
                             )}

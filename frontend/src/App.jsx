@@ -44,6 +44,7 @@ import AdminDriverSalaryRates from './pages/AdminDriverSalaryRates';
 import ManagerApprovals from './pages/ManagerApprovals';
 import Overtime from './pages/Overtime';
 import AdminDriverActivities from './pages/AdminDriverActivities';
+import DriverActivityMobile from './pages/DriverActivityMobile';
 import DriverTracking from './pages/DriverTracking';
 import AdminDriverTracking from './pages/AdminDriverTracking';
 import LicenseSettings from './pages/LicenseSettings';
@@ -56,7 +57,7 @@ import AdminOrganization from './pages/AdminOrganization';
 import LeaveApprovals from './pages/LeaveApprovals';
 
 function ProtectedRoute({ children, adminOnly = false, managerOrAdmin = false, permission = null, anyPermission = null, allowSupervisor = false }) {
-    const { user, loading, hasPermission, isKioskOnly } = useAuth();
+    const { user, loading, hasPermission, restrictedHomePath } = useAuth();
     const location = useLocation();
 
     if (loading) {
@@ -71,8 +72,9 @@ function ProtectedRoute({ children, adminOnly = false, managerOrAdmin = false, p
         return <Navigate to="/login" replace />;
     }
 
-    if (isKioskOnly() && location.pathname !== '/kiosk') {
-        return <Navigate to="/kiosk" replace />;
+    const homePath = restrictedHomePath();
+    if (homePath && location.pathname !== homePath) {
+        return <Navigate to={homePath} replace />;
     }
 
     const isAdmin = user.role === 'admin' || user.role === 'super_admin' || user.role === 'superadmin';
@@ -621,6 +623,17 @@ function AppRoutes() {
             />
 
             <Route path="/admin/driver-vehicles" element={<Navigate to="/admin/driver-activities" replace />} />
+
+            <Route
+                path="/driver-activity"
+                element={
+                    <ProtectedRoute permission="admin.driver_activities">
+                        <AppLayout>
+                            <DriverActivityMobile />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
 
             <Route
                 path="/admin/driver-activities"
