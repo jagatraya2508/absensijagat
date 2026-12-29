@@ -45,6 +45,7 @@ import ManagerApprovals from './pages/ManagerApprovals';
 import Overtime from './pages/Overtime';
 import AdminDriverActivities from './pages/AdminDriverActivities';
 import DriverActivityMobile from './pages/DriverActivityMobile';
+import DriverActivityReport from './pages/DriverActivityReport';
 import DriverTracking from './pages/DriverTracking';
 import AdminDriverTracking from './pages/AdminDriverTracking';
 import LicenseSettings from './pages/LicenseSettings';
@@ -641,6 +642,17 @@ function AppRoutes() {
                     <ProtectedRoute permission="admin.driver_activities">
                         <AppLayout>
                             <AdminDriverActivities />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/driver-activity-report"
+                element={
+                    <ProtectedRoute permission="admin.driver_activities">
+                        <AppLayout>
+                            <DriverActivityReport />
                         </AppLayout>
                     </ProtectedRoute>
                 }

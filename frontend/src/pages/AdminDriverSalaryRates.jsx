@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { departmentsAPI, divisionsAPI, driverSalaryRatesAPI, positionsAPI, vehicleTypesAPI } from '../utils/api';
+import { divisionsAPI, driverSalaryRatesAPI, vehicleTypesAPI } from '../utils/api';
 import Icon from '../components/Icon';
 
 const SALARY_TYPES = [
@@ -27,12 +27,16 @@ function formatCurrency(val) {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val || 0);
 }
 
+function isCrewDivision(name) {
+    const key = String(name || '').trim().toLowerCase();
+    return key === 'driver' || key === 'kenek';
+}
+
 export default function AdminDriverSalaryRates() {
     const [rates, setRates] = useState([]);
     const [divisions, setDivisions] = useState([]);
-    const [departments, setDepartments] = useState([]);
-    const [positions, setPositions] = useState([]);
     const [vehicles, setVehicles] = useState([]);
+    const [crewOptions, setCrewOptions] = useState({});
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -48,18 +52,16 @@ export default function AdminDriverSalaryRates() {
     async function loadAll() {
         setLoading(true);
         try {
-            const [rateRows, divisionRows, departmentRows, positionRows, vehicleRows] = await Promise.all([
+            const [rateRows, divisionRows, vehicleRows, optionRows] = await Promise.all([
                 driverSalaryRatesAPI.getAll(),
                 divisionsAPI.getAll(),
-                departmentsAPI.getAll(),
-                positionsAPI.getAll(),
-                vehicleTypesAPI.getAll()
+                vehicleTypesAPI.getAll(),
+                driverSalaryRatesAPI.getCrewOptions()
             ]);
             setRates(rateRows);
             setDivisions(divisionRows);
-            setDepartments(departmentRows);
-            setPositions(positionRows);
             setVehicles(vehicleRows);
+            setCrewOptions(optionRows || {});
         } catch (err) {
             setError(err.message || 'Gagal memuat daftar gaji');
         } finally {
@@ -118,6 +120,14 @@ export default function AdminDriverSalaryRates() {
             setError(err.message || 'Gagal menghapus standar gaji');
         }
     }
+
+    const crewDivisions = useMemo(() => {
+        return divisions.filter((item) => isCrewDivision(item.name) || String(item.id) === String(formData.division_id));
+    }, [divisions, formData.division_id]);
+
+    const selectedCrewOptions = crewOptions[formData.division_id] || crewOptions[String(formData.division_id)] || null;
+    const divisionDepartments = selectedCrewOptions?.departments || [];
+    const divisionPositions = selectedCrewOptions?.positions || [];
 
     const filtered = useMemo(() => {
         const keyword = search.trim().toLowerCase();
@@ -229,23 +239,40 @@ export default function AdminDriverSalaryRates() {
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Divisi</label>
-                                    <select className="form-input form-select" value={formData.division_id} onChange={(e) => setFormData({ ...formData, division_id: e.target.value })} required>
+                                    <select
+                                        className="form-input form-select"
+                                        value={formData.division_id}
+                                        onChange={(e) => setFormData({ ...formData, division_id: e.target.value, department_id: '', position_id: '' })}
+                                        required
+                                    >
                                         <option value="">Pilih Divisi...</option>
-                                        {divisions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                        {crewDivisions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                     </select>
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Departemen</label>
-                                    <select className="form-input form-select" value={formData.department_id} onChange={(e) => setFormData({ ...formData, department_id: e.target.value })} required>
-                                        <option value="">Pilih Departemen...</option>
-                                        {departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                    <select
+                                        className="form-input form-select"
+                                        value={formData.department_id}
+                                        onChange={(e) => setFormData({ ...formData, department_id: e.target.value })}
+                                        required
+                                        disabled={!formData.division_id}
+                                    >
+                                        <option value="">{formData.division_id ? 'Pilih Departemen...' : 'Pilih divisi dulu'}</option>
+                                        {divisionDepartments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                     </select>
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Jabatan</label>
-                                    <select className="form-input form-select" value={formData.position_id} onChange={(e) => setFormData({ ...formData, position_id: e.target.value })} required>
-                                        <option value="">Pilih Jabatan...</option>
-                                        {positions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                    <select
+                                        className="form-input form-select"
+                                        value={formData.position_id}
+                                        onChange={(e) => setFormData({ ...formData, position_id: e.target.value })}
+                                        required
+                                        disabled={!formData.division_id}
+                                    >
+                                        <option value="">{formData.division_id ? 'Pilih Jabatan...' : 'Pilih divisi dulu'}</option>
+                                        {divisionPositions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                     </select>
                                 </div>
                                 <div className="form-group">

@@ -454,6 +454,15 @@ body {
   padding: 0.45rem 0.6rem;
 }
 
+.sidebar-submenu .sidebar-group {
+  font-size: 0.82rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.sidebar-submenu .sidebar-submenu {
+  margin-left: 0.55rem;
+}
+
 .sidebar-section {
   margin: 1.1rem 0 0.35rem;
   padding: 0 0.75rem;
@@ -2672,6 +2681,38 @@ input[type="time"].form-input::-webkit-calendar-picker-indicator {
   min-width: 0;
 }
 
+.report-crew-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.report-crew-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--gray-300);
+  background: #fff;
+  color: var(--gray-700);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.report-crew-tick.is-on {
+  border-color: #1e3a8a;
+  background: rgba(30, 58, 138, 0.08);
+  color: #1e3a8a;
+}
+
+.report-crew-tick input {
+  margin: 0;
+}
+
 .report-stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3808,6 +3849,16 @@ body {
 
 .driver-gate-item.is-done .driver-gate-status {
   color: #047857;
+}
+
+.driver-gate-item.is-locked {
+  cursor: not-allowed;
+  opacity: 0.72;
+  background: var(--gray-50, #f8fafc);
+}
+
+.driver-gate-item.is-locked .driver-gate-status {
+  color: #b45309;
 }
 
 .driver-gate-form {

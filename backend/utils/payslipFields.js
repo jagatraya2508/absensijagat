@@ -3,7 +3,7 @@ const { formatOvertimeDuration } = require('./overtimeCalc');
 const PAYSLIP_FIELD_KEYS = [
     'name', 'employee_id', 'department', 'position', 'npwp', 'bank_name', 'bank_account',
     'basic_salary', 'transport_allowance', 'meal_allowance', 'appreciation_allowance', 'overtime',
-    'driver_subuh', 'driver_rit', 'driver_overnight', 'driver_ritase_dekat', 'driver_ritase_jauh', 'tuang',
+    'driver_subuh', 'driver_rit', 'driver_overnight', 'driver_ritase', 'tuang',
     'gross_income',
     'bpjs_kes_employee', 'bpjs_jht_employee', 'bpjs_jp_employee', 'pph21', 'loan', 'late_deduction', 'total_deductions',
     'bpjs_kes_company', 'bpjs_jht_company', 'bpjs_jp_company', 'bpjs_jkk', 'bpjs_jkm',
@@ -11,7 +11,7 @@ const PAYSLIP_FIELD_KEYS = [
 ];
 
 const POSITIVE_ONLY = new Set([
-    'driver_subuh', 'driver_rit', 'driver_overnight', 'driver_ritase_dekat', 'driver_ritase_jauh', 'tuang',
+    'driver_subuh', 'driver_rit', 'driver_overnight', 'driver_ritase', 'tuang',
     'bpjs_kes_employee', 'bpjs_jht_employee', 'bpjs_jp_employee', 'late_deduction',
     'bpjs_kes_company', 'bpjs_jht_company', 'bpjs_jp_company', 'bpjs_jkk', 'bpjs_jkm',
 ]);
@@ -122,8 +122,9 @@ function buildSlipSections(slip, vis) {
     pushLine(income, vis, 'driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount);
     pushLine(income, vis, 'driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount);
     pushLine(income, vis, 'driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount);
-    pushLine(income, vis, 'driver_ritase_dekat', `Uang Ritase Dekat (${slip.driver_extra_rit_dekat || 0} trip)`, slip.driver_ritase_dekat_amount);
-    pushLine(income, vis, 'driver_ritase_jauh', `Uang Ritase Jauh (${slip.driver_extra_rit_jauh || 0} trip)`, slip.driver_ritase_jauh_amount);
+    const ritaseTrips = (parseInt(slip.driver_extra_rit_dekat, 10) || 0) + (parseInt(slip.driver_extra_rit_jauh, 10) || 0);
+    const ritaseAmount = (parseFloat(slip.driver_ritase_dekat_amount) || 0) + (parseFloat(slip.driver_ritase_jauh_amount) || 0);
+    pushLine(income, vis, 'driver_ritase', `Uang Ritase (${ritaseTrips} trip)`, ritaseAmount);
     pushLine(income, vis, 'tuang', `Insentif Tuang (${slip.tuang_days || 0} hari)`, slip.tuang_amount);
 
     const base = slip.basic_salary;

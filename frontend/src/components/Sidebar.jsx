@@ -11,7 +11,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const location = useLocation();
     const [openMenus, setOpenMenus] = useState(() => {
         const phone = window.matchMedia('(max-width: 768px)').matches;
-        return { master: !phone, laporanKerja: !phone, standardReport: !phone, supirKendaraan: !phone, persetujuan: !phone };
+        return { master: !phone, laporanKerja: !phone, standardReport: !phone, supirKendaraan: !phone, persetujuan: !phone, pengajuan: !phone };
     });
 
     function toggleMenu(key) {
@@ -61,12 +61,9 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
         : [
         { path: '/', icon: 'LayoutDashboard', label: 'Dashboard' },
         { path: '/attendance', icon: 'Camera', label: 'Absensi' },
-        ...(hasPermission('admin.driver_activities') ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }] : []),
         ...(hasPermission('admin.kiosk') ? [{ path: '/kiosk', icon: 'Monitor', label: 'Mode Kiosk' }] : []),
-        { path: '/overtime', icon: 'Clock', label: 'Pengajuan Lembur' },
-        { path: '/manual-attendance', icon: 'ClipboardPen', label: 'Pengajuan Absen' },
+        ...(hasPermission('admin.driver_activities') ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }] : []),
         { path: '/history', icon: 'History', label: 'Riwayat' },
-        { path: '/leaves', icon: 'FileText', label: 'Izin & Cuti' },
         { path: '/schedule', icon: 'CalendarClock', label: 'Jadwal & Shift' },
         ...((user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') ? [{ path: '/driver-tracking', icon: 'MapPin', label: 'Tracking' }] : []),
     ];
@@ -74,6 +71,12 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const menuItemsBottom = restrictedOnly ? [] : [
         ...(hasPermission('admin.assets') ? [{ path: '/admin/assets', icon: 'Package', label: 'Manajemen Aset' }] : []),
         { path: '/change-password', icon: 'User', label: 'Profil Saya' },
+    ];
+
+    const pengajuanItems = restrictedOnly ? [] : [
+        { path: '/overtime', icon: 'Clock', label: 'Lembur' },
+        { path: '/manual-attendance', icon: 'ClipboardPen', label: 'Absen' },
+        { path: '/leaves', icon: 'FileText', label: 'Izin & Cuti' },
     ];
 
     // Laporan Kerja submenu items
@@ -124,8 +127,9 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     // Standart Report submenu items
     const standardReportItems = [
         { path: '/admin/reports', icon: 'BarChart3', label: 'Laporan', permissionKey: 'admin.reports', showIfManager: true },
-        { path: '/admin/contract-report', icon: 'FileWarning', label: 'Laporan Habis Kontrak', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/overtime-report', icon: 'Clock', label: 'Laporan Lembur', permissionKey: 'admin.reports', showIfManager: true },
+        { path: '/admin/driver-activity-report', icon: 'Truck', label: 'Laporan Aktivitas Naker', permissionKey: 'admin.driver_activities' },
+        { path: '/admin/contract-report', icon: 'FileWarning', label: 'Laporan Habis Kontrak', permissionKey: 'admin.reports', showIfManager: true },
     ].filter(item => hasPermission(item.permissionKey) || (item.extraKeys || []).some(k => hasPermission(k)) || (item.showIfSupervisor && user?.is_supervisor) || (item.showIfManager && (user?.role === 'manager' || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin')));
 
     // Other admin items (flat)
@@ -138,7 +142,10 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
 
     // Visible filtered items (Respecting Admin's hidden_menus; Super Admin always sees everything)
     const visibleMenuItemsTop = menuItemsTop.filter(item => isItemVisible(item.path));
-    const visibleLaporanKerjaItems = laporanKerjaItems.filter(item => isItemVisible(item.path));
+    const visiblePengajuanItems = pengajuanItems.filter(item => isItemVisible(item.path));
+    const visibleLaporanKerjaItems = laporanKerjaItems.filter(item =>
+        (!item.permissionKey || hasPermission(item.permissionKey)) && isItemVisible(item.path)
+    );
     const visibleMenuItemsBottom = menuItemsBottom.filter(item => isItemVisible(item.path));
     const visibleSupirKendaraanItems = supirKendaraanItems.filter(item => isItemVisible(item.path));
     const visiblePersetujuanItems = persetujuanItems.filter(item => isItemVisible(item.path));
@@ -146,6 +153,8 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const visibleStandardReportItems = standardReportItems.filter(item => isItemVisible(item.path));
     const visibleMasterItems = masterItems.filter(item => isItemVisible(item.path));
     const visibleAdminItems = adminItems.filter(item => isItemVisible(item.path));
+    const showStandardReportMenu = visibleStandardReportItems.length > 0 || visibleLaporanKerjaItems.length > 0;
+    const showPimpinanSection = visiblePimpinanItems.length > 0 || visibleSupirKendaraanItems.length > 0 || visiblePersetujuanItems.length > 0 || visibleStandardReportItems.length > 0;
 
     function menuPathActive(itemPath) {
         const [pathname, search = ''] = itemPath.split('?');
@@ -162,19 +171,102 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const isSupirKendaraanActive = visibleSupirKendaraanItems.some(item => location.pathname === item.path);
     const isPersetujuanActive = visiblePersetujuanItems.some(item => menuPathActive(item.path));
     const isLaporanKerjaActive = visibleLaporanKerjaItems.some(item => location.pathname === item.path);
-    const isStandardReportActive = visibleStandardReportItems.some(item => location.pathname === item.path);
+    const isStandardReportActive = visibleStandardReportItems.some(item => location.pathname === item.path) || isLaporanKerjaActive;
     const isMasterActive = visibleMasterItems.some(item => location.pathname === item.path);
+    const isPengajuanActive = visiblePengajuanItems.some(item => location.pathname === item.path);
 
     useEffect(() => {
         if (!window.matchMedia('(max-width: 768px)').matches) return;
         setOpenMenus({
             master: masterItems.some(item => item.path === location.pathname),
             laporanKerja: laporanKerjaItems.some(item => item.path === location.pathname),
-            standardReport: standardReportItems.some(item => item.path === location.pathname),
+            standardReport: standardReportItems.some(item => item.path === location.pathname) || laporanKerjaItems.some(item => item.path === location.pathname),
             supirKendaraan: supirKendaraanItems.some(item => item.path.split('?')[0] === location.pathname),
             persetujuan: persetujuanItems.some(item => menuPathActive(item.path)),
+            pengajuan: pengajuanItems.some(item => item.path === location.pathname),
         });
     }, [location.pathname, location.search]);
+
+    function renderStandardReportMenu() {
+        return (
+            <>
+                <div
+                    onClick={() => toggleMenu('standardReport')}
+                    className={`sidebar-group${isStandardReportActive ? ' is-active' : ''}`}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                        <span className="sidebar-link-icon"><Icon name="FileBarChart" size={18} /></span>
+                        Standart Report
+                    </div>
+                    <span style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        width: '22px', height: '22px', borderRadius: '6px',
+                        background: 'rgba(255,255,255,0.12)',
+                        transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s ease',
+                        transform: openMenus.standardReport ? 'rotate(180deg)' : 'rotate(0deg)',
+                    }}><Icon name="ChevronDown" size={16} /></span>
+                </div>
+
+                <div
+                    className={`sidebar-submenu${openMenus.standardReport ? ' is-open' : ''}`}
+                    style={{ maxHeight: openMenus.standardReport ? '640px' : '0px' }}
+                >
+                    {visibleStandardReportItems.map((item) => (
+                        <NavLink
+                            key={item.path}
+                            to={item.path}
+                            onClick={onNavigate}
+                            className={({ isActive }) =>
+                                `sidebar-link ${isActive ? 'active' : ''}`
+                            }
+                        >
+                            <span className="sidebar-link-icon"><Icon name={item.icon} size={18} /></span>
+                            {item.label}
+                        </NavLink>
+                    ))}
+
+                    {visibleLaporanKerjaItems.length > 0 && (
+                        <>
+                            <div
+                                onClick={() => toggleMenu('laporanKerja')}
+                                className={`sidebar-group${isLaporanKerjaActive ? ' is-active' : ''}`}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                                    <span className="sidebar-link-icon"><Icon name="ClipboardList" size={18} /></span>
+                                    Laporan Kerja
+                                </div>
+                                <span style={{
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    width: '22px', height: '22px', borderRadius: '6px',
+                                    background: 'rgba(255,255,255,0.12)',
+                                    transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s ease',
+                                    transform: openMenus.laporanKerja ? 'rotate(180deg)' : 'rotate(0deg)',
+                                }}><Icon name="ChevronDown" size={16} /></span>
+                            </div>
+                            <div
+                                className={`sidebar-submenu${openMenus.laporanKerja ? ' is-open' : ''}`}
+                                style={{ maxHeight: openMenus.laporanKerja ? '320px' : '0px' }}
+                            >
+                                {visibleLaporanKerjaItems.map((item) => (
+                                    <NavLink
+                                        key={item.path}
+                                        to={item.path}
+                                        onClick={onNavigate}
+                                        className={({ isActive }) =>
+                                            `sidebar-link ${isActive ? 'active' : ''}`
+                                        }
+                                    >
+                                        <span className="sidebar-link-icon"><Icon name={item.icon} size={18} /></span>
+                                        {item.label}
+                                    </NavLink>
+                                ))}
+                            </div>
+                        </>
+                    )}
+                </div>
+            </>
+        );
+    }
 
     return (
         <>
@@ -284,7 +376,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                     )}
 
                     {/* Menu items up to Tracking */}
-                    {visibleMenuItemsTop.map((item) => (
+                    {visibleMenuItemsTop.filter((item) => ['/', '/attendance', '/driver-activity', '/kiosk'].includes(item.path)).map((item) => (
                         <NavLink
                             key={item.path}
                             to={item.path}
@@ -299,31 +391,29 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         </NavLink>
                     ))}
 
-                    {/* Laporan Kerja Submenu */}
-                    {!restrictedOnly && visibleLaporanKerjaItems.length > 0 && (
+                    {visiblePengajuanItems.length > 0 && (
                         <>
                             <div
-                                onClick={() => toggleMenu('laporanKerja')}
-                                className={`sidebar-group${isLaporanKerjaActive ? ' is-active' : ''}`}
+                                onClick={() => toggleMenu('pengajuan')}
+                                className={`sidebar-group${isPengajuanActive ? ' is-active' : ''}`}
                             >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
                                     <span className="sidebar-link-icon"><Icon name="ClipboardList" size={18} /></span>
-                                    Laporan Kerja
+                                    Pengajuan
                                 </div>
                                 <span style={{
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     width: '22px', height: '22px', borderRadius: '6px',
                                     background: 'rgba(255,255,255,0.12)',
                                     transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s ease',
-                                    transform: openMenus.laporanKerja ? 'rotate(180deg)' : 'rotate(0deg)',
+                                    transform: openMenus.pengajuan ? 'rotate(180deg)' : 'rotate(0deg)',
                                 }}><Icon name="ChevronDown" size={16} /></span>
                             </div>
-
                             <div
-                                className={`sidebar-submenu${openMenus.laporanKerja ? ' is-open' : ''}`}
-                                style={{ maxHeight: openMenus.laporanKerja ? '240px' : '0px' }}
+                                className={`sidebar-submenu${openMenus.pengajuan ? ' is-open' : ''}`}
+                                style={{ maxHeight: openMenus.pengajuan ? '240px' : '0px' }}
                             >
-                                {visibleLaporanKerjaItems.map((item) => (
+                                {visiblePengajuanItems.map((item) => (
                                     <NavLink
                                         key={item.path}
                                         to={item.path}
@@ -340,6 +430,20 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         </>
                     )}
 
+                    {visibleMenuItemsTop.filter((item) => !['/', '/attendance', '/driver-activity', '/kiosk'].includes(item.path)).map((item) => (
+                        <NavLink
+                            key={item.path}
+                            to={item.path}
+                            onClick={onNavigate}
+                            className={({ isActive }) =>
+                                `sidebar-link ${isActive ? 'active' : ''}`
+                            }
+                        >
+                            <span className="sidebar-link-icon"><Icon name={item.icon} size={18} /></span>
+                            {item.label}
+                        </NavLink>
+                    ))}
+
                     {/* Remaining menu items (Manajemen Aset, Profil Saya) */}
                     {visibleMenuItemsBottom.map((item) => (
                         <NavLink
@@ -355,7 +459,9 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         </NavLink>
                     ))}
 
-                    {(visiblePimpinanItems.length > 0 || visibleSupirKendaraanItems.length > 0 || visiblePersetujuanItems.length > 0 || visibleStandardReportItems.length > 0) && !restrictedOnly && (
+                    {!restrictedOnly && !showPimpinanSection && showStandardReportMenu && renderStandardReportMenu()}
+
+                    {showPimpinanSection && !restrictedOnly && (
                         <>
                             <div className="sidebar-section">
                                 <span>Task Pimpinan</span>
@@ -454,46 +560,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                                 </NavLink>
                             ))}
 
-                            {/* Standart Report Submenu */}
-                            {visibleStandardReportItems.length > 0 && (
-                                <>
-                                    <div
-                                        onClick={() => toggleMenu('standardReport')}
-                                        className={`sidebar-group${isStandardReportActive ? ' is-active' : ''}`}
-                                    >
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
-                                            <span className="sidebar-link-icon"><Icon name="FileBarChart" size={18} /></span>
-                                            Standart Report
-                                        </div>
-                                        <span style={{
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            width: '22px', height: '22px', borderRadius: '6px',
-                                            background: 'rgba(255,255,255,0.12)',
-                                            transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s ease',
-                                            transform: openMenus.standardReport ? 'rotate(180deg)' : 'rotate(0deg)',
-                                        }}><Icon name="ChevronDown" size={16} /></span>
-                                    </div>
-
-                                    <div
-                                        className={`sidebar-submenu${openMenus.standardReport ? ' is-open' : ''}`}
-                                        style={{ maxHeight: openMenus.standardReport ? '240px' : '0px' }}
-                                    >
-                                        {visibleStandardReportItems.map((item) => (
-                                            <NavLink
-                                                key={item.path}
-                                                to={item.path}
-                                                onClick={onNavigate}
-                                                className={({ isActive }) =>
-                                                    `sidebar-link ${isActive ? 'active' : ''}`
-                                                }
-                                            >
-                                                <span className="sidebar-link-icon"><Icon name={item.icon} size={18} /></span>
-                                                {item.label}
-                                            </NavLink>
-                                        ))}
-                                    </div>
-                                </>
-                            )}
+                            {showStandardReportMenu && renderStandardReportMenu()}
                         </>
                     )}
 
@@ -696,11 +763,10 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                         {/* Menu Categories List */}
                         <div style={{ padding: '1rem 1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             {[
-                                { category: '📌 Menu Utama', items: menuItemsTop },
-                                { category: '📋 Laporan Kerja', items: laporanKerjaItems },
+                                { category: '📌 Menu Utama', items: [...menuItemsTop, ...pengajuanItems] },
                                 { category: '📦 Manajemen & Profil', items: menuItemsBottom },
                                 { category: '👔 Task Pimpinan', items: [...supirKendaraanItems, ...persetujuanItems, ...pimpinanItems] },
-                                { category: '📊 Standart Report', items: standardReportItems },
+                                { category: '📊 Standart Report', items: [...standardReportItems, ...laporanKerjaItems] },
                                 { category: '📦 Master Data', items: masterItems },
                                 { category: '⚙️ Administrasi Sistem', items: adminItems }
                             ].map((group) => {

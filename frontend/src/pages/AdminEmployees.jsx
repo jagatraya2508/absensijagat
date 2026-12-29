@@ -327,8 +327,7 @@ export default function AdminEmployees() {
                 driver_subuh_allowance: d.driver_subuh_allowance || 0,
                 driver_rit_allowance: d.driver_rit_allowance || 0,
                 driver_inap_allowance: d.driver_inap_allowance || 0,
-                driver_ritase_dekat_allowance: d.driver_ritase_dekat_allowance || 0,
-                driver_ritase_jauh_allowance: d.driver_ritase_jauh_allowance || 0,
+                driver_ritase_allowance: d.driver_ritase_allowance || d.driver_ritase_dekat_allowance || d.driver_ritase_jauh_allowance || 0,
                 vehicle_type_id: d.vehicle_type_id || '',
                 tax_status: d.tax_status || 'TK/0',
                 emergency_contact_name: d.emergency_contact_name || '',
@@ -388,7 +387,7 @@ export default function AdminEmployees() {
             const moneyFields = [
                 'basic_salary', 'transport_allowance', 'meal_allowance', 'appreciation_allowance', 'overtime_rate',
                 'driver_subuh_allowance', 'driver_rit_allowance', 'driver_inap_allowance',
-                'driver_ritase_dekat_allowance', 'driver_ritase_jauh_allowance'
+                'driver_ritase_allowance'
             ];
             moneyFields.forEach(f => {
                 payload[f] = payload[f] === '' || payload[f] == null ? 0 : parseFloat(payload[f]) || 0;
@@ -2015,12 +2014,8 @@ export default function AdminEmployees() {
                                                         <input {...moneyInputProps('driver_inap_allowance')} />
                                                     </div>
                                                     <div className="form-group" style={{ margin: 0 }}>
-                                                        <label className="form-label" style={{ fontSize: '0.78rem' }}><Icon name="Truck" size={16} inline /> Uang Ritase Jarak Dekat (Rp)</label>
-                                                        <input {...moneyInputProps('driver_ritase_dekat_allowance')} />
-                                                    </div>
-                                                    <div className="form-group" style={{ margin: 0 }}>
-                                                        <label className="form-label" style={{ fontSize: '0.78rem' }}><Icon name="Truck" size={16} inline /> Uang Ritase Jarak Jauh (Rp)</label>
-                                                        <input {...moneyInputProps('driver_ritase_jauh_allowance')} />
+                                                        <label className="form-label" style={{ fontSize: '0.78rem' }}><Icon name="Truck" size={16} inline /> Uang Ritase (Rp)</label>
+                                                        <input {...moneyInputProps('driver_ritase_allowance')} />
                                                     </div>
                                                     <div style={{ fontSize: '0.7rem', color: 'var(--gray-400)', gridColumn: '1 / -1', marginTop: '-0.25rem', marginBottom: '0.25rem', lineHeight: 1.2 }}>
                                                         *Otomatis dihitung mulai dari perjalanan (RIT) ke-2 dan seterusnya

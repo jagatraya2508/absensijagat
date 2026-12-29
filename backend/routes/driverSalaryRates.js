@@ -41,6 +41,54 @@ function listSql(whereSql = '') {
     `;
 }
 
+function normalizeText(value) {
+    return String(value || '').trim().toLowerCase();
+}
+
+async function crewOptionsForDivision(divisionId) {
+    const division = await pool.query('SELECT id, name FROM divisions WHERE id = $1', [divisionId]);
+    if (!division.rows[0]) return null;
+    const divisionName = String(division.rows[0].name || '').trim();
+    const divisionKey = normalizeText(divisionName);
+
+    const employeeRows = await pool.query(`
+        SELECT DISTINCT TRIM(department) AS department, TRIM(position) AS position
+        FROM employee_details
+        WHERE lower(btrim(COALESCE(division, ''))) = $1
+    `, [divisionKey]);
+
+    const departmentNames = new Set(
+        employeeRows.rows.map((row) => normalizeText(row.department)).filter(Boolean)
+    );
+    const positionNames = new Set(
+        employeeRows.rows.map((row) => normalizeText(row.position)).filter(Boolean)
+    );
+
+    const departments = await pool.query('SELECT id, name FROM departments ORDER BY name ASC');
+    const positions = await pool.query('SELECT id, name FROM positions ORDER BY name ASC');
+
+    return {
+        division: division.rows[0],
+        departments: departments.rows.filter((row) => {
+            const name = normalizeText(row.name);
+            return departmentNames.has(name) || name === divisionKey || name.startsWith(`${divisionKey} `);
+        }),
+        positions: positions.rows.filter((row) => positionNames.has(normalizeText(row.name)))
+    };
+}
+
+async function assertCrewDepartmentPosition(divisionId, departmentId, positionId) {
+    const options = await crewOptionsForDivision(divisionId);
+    if (!options) return 'Divisi tidak ditemukan';
+    if (!options.departments.some((row) => Number(row.id) === Number(departmentId))) {
+        return 'Departemen harus sesuai divisi yang dipilih';
+    }
+    if (!options.positions.some((row) => Number(row.id) === Number(positionId))) {
+        return 'Jabatan harus sesuai divisi yang dipilih';
+    }
+    return '';
+}
+
 function parsePayload(body) {
     const crewRole = String(body.crew_role || '').toLowerCase() === 'kenek' ? 'kenek' : (String(body.crew_role || '').toLowerCase() === 'supir' ? 'supir' : '');
     const divisionId = parseInt(body.division_id, 10);
@@ -67,6 +115,25 @@ function parsePayload(body) {
     };
 }
 
+router.get('/crew-options', authenticateToken, canRead, async (req, res) => {
+    try {
+        const divisions = await pool.query(`
+            SELECT id, name
+            FROM divisions
+            WHERE lower(btrim(name)) IN ('driver', 'kenek')
+            ORDER BY name ASC
+        `);
+        const options = {};
+        for (const division of divisions.rows) {
+            options[division.id] = await crewOptionsForDivision(division.id);
+        }
+        res.json(options);
+    } catch (err) {
+        console.error('Get driver salary crew options error:', err);
+        res.status(500).json({ error: 'Gagal memuat departemen dan jabatan sesuai divisi' });
+    }
+});
+
 router.get('/', authenticateToken, canRead, async (req, res) => {
     try {
         const result = await pool.query(listSql());
@@ -81,6 +148,14 @@ router.post('/', ...canManage, async (req, res) => {
     const payload = parsePayload(req.body);
     if (payload.error) return res.status(400).json({ error: payload.error });
     try {
+        const division = await pool.query('SELECT name FROM divisions WHERE id = $1', [payload.divisionId]);
+        const divisionName = String(division.rows[0]?.name || '').trim().toLowerCase();
+        if (!division.rows[0]) return res.status(400).json({ error: 'Divisi tidak ditemukan' });
+        if (divisionName !== 'driver' && divisionName !== 'kenek') {
+            return res.status(400).json({ error: 'Divisi standar gaji hanya DRIVER atau KENEK' });
+        }
+        const crewError = await assertCrewDepartmentPosition(payload.divisionId, payload.departmentId, payload.positionId);
+        if (crewError) return res.status(400).json({ error: crewError });
         const result = await pool.query(`
             INSERT INTO driver_salary_rates (
                 crew_role, division_id, department_id, position_id, vehicle_type_id, salary_type, standard_salary, updated_at
@@ -110,6 +185,14 @@ router.put('/:id', ...canManage, async (req, res) => {
     const payload = parsePayload(req.body);
     if (payload.error) return res.status(400).json({ error: payload.error });
     try {
+        const division = await pool.query('SELECT name FROM divisions WHERE id = $1', [payload.divisionId]);
+        const divisionName = String(division.rows[0]?.name || '').trim().toLowerCase();
+        if (!division.rows[0]) return res.status(400).json({ error: 'Divisi tidak ditemukan' });
+        if (divisionName !== 'driver' && divisionName !== 'kenek') {
+            return res.status(400).json({ error: 'Divisi standar gaji hanya DRIVER atau KENEK' });
+        }
+        const crewError = await assertCrewDepartmentPosition(payload.divisionId, payload.departmentId, payload.positionId);
+        if (crewError) return res.status(400).json({ error: crewError });
         const result = await pool.query(`
             UPDATE driver_salary_rates
             SET crew_role = $1,

@@ -437,8 +437,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                    COALESCE(ed.driver_subuh_allowance, 0) as driver_subuh_allowance,
                    COALESCE(ed.driver_rit_allowance, 0) as driver_rit_allowance,
                    COALESCE(ed.driver_inap_allowance, 0) as driver_inap_allowance,
-                   COALESCE(ed.driver_ritase_dekat_allowance, 0) as driver_ritase_dekat_allowance,
-                   COALESCE(ed.driver_ritase_jauh_allowance, 0) as driver_ritase_jauh_allowance,
+                   COALESCE(NULLIF(ed.driver_ritase_allowance, 0), NULLIF(ed.driver_ritase_dekat_allowance, 0), ed.driver_ritase_jauh_allowance, 0) as driver_ritase_allowance,
                    COALESCE(ed.bpjs_kes_enrolled, true) as bpjs_kes_enrolled,
                    COALESCE(ed.bpjs_jht_enrolled, true) as bpjs_jht_enrolled,
                    COALESCE(ed.bpjs_jp_enrolled, true) as bpjs_jp_enrolled,
@@ -457,7 +456,9 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                    pos.late_deduction_rate_per_hour as pos_late_rate_per_hour,
                    pos.late_deduction_hour_round as pos_late_hour_round,
                    pos.late_grace_period_minutes as pos_late_grace_minutes,
-                   pos.late_deduct_grace_period as pos_late_deduct_grace
+                   pos.late_deduct_grace_period as pos_late_deduct_grace,
+                   pos.late_fine_enabled as pos_late_fine_enabled,
+                   pos.late_fine_amount as pos_late_fine_amount
             FROM users u
             LEFT JOIN employee_details ed ON u.id = ed.user_id
             LEFT JOIN positions pos ON LOWER(TRIM(COALESCE(ed.position, ''))) = LOWER(TRIM(pos.name))
@@ -499,7 +500,9 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                 'late_grace_period_minutes',
                 'late_deduct_grace_period',
                 'late_exempt_approved_leave',
-                'late_fallback_start_time'
+                'late_fallback_start_time',
+                'late_fine_enabled',
+                'late_fine_amount'
             )`
         );
         const lateConfig = {
@@ -511,7 +514,9 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             graceMinutes: 0,
             deductGrace: false,
             exemptApprovedLeave: true,
-            fallbackStart: '08:00'
+            fallbackStart: '08:00',
+            fineEnabled: false,
+            fineAmount: 0
         };
         lateSettingsRes.rows.forEach(r => {
             if (r.key === 'late_deduction_enabled') lateConfig.enabled = r.value === 'true';
@@ -523,6 +528,8 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             else if (r.key === 'late_deduct_grace_period') lateConfig.deductGrace = r.value === 'true';
             else if (r.key === 'late_exempt_approved_leave') lateConfig.exemptApprovedLeave = r.value !== 'false';
             else if (r.key === 'late_fallback_start_time') lateConfig.fallbackStart = r.value || '08:00';
+            else if (r.key === 'late_fine_enabled') lateConfig.fineEnabled = r.value === 'true';
+            else if (r.key === 'late_fine_amount') lateConfig.fineAmount = parseFloat(r.value) || 0;
         });
         for (const emp of payrollEmployees) {
             const salaryType = emp.salary_type || 'monthly';
@@ -671,9 +678,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             let driverSubuhDays = 0, driverSubuhAmount = 0;
             let driverRitTotal = 0, driverRitAmount = 0;
             let driverOvernightDays = 0, driverOvernightAmount = 0;
-            let driverExtraRitDekat = 0, driverRitaseDekatAmount = 0;
-            let driverExtraRitJauh = 0, driverRitaseJauhAmount = 0;
-            let driverRitaseAmount = 0; // Total
+            let driverExtraRit = 0, driverRitaseAmount = 0;
             let driverTotalAllowance = 0;
             let tuangAmount = 0;
             let tuangDays = 0;
@@ -684,8 +689,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                         COALESCE(COUNT(DISTINCT activity_date) FILTER (WHERE is_subuh), 0) as total_subuh,
                         COALESCE(SUM(rit_count), 0) as total_rit,
                         COALESCE(COUNT(DISTINCT activity_date) FILTER (WHERE is_overnight), 0) as total_overnight,
-                        COALESCE(SUM(ritase_dekat), 0) as extra_rit_dekat,
-                        COALESCE(SUM(ritase_jauh), 0) as extra_rit_jauh
+                        COALESCE(SUM(GREATEST(COALESCE(rit_count, 1) - 1, 0)), 0) as extra_rit
                     FROM driver_activities
                     WHERE user_id = $1
                       AND activity_date >= $2::date
@@ -695,15 +699,12 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                 driverSubuhDays = parseInt(driverResult.rows[0].total_subuh);
                 driverRitTotal = parseInt(driverResult.rows[0].total_rit);
                 driverOvernightDays = parseInt(driverResult.rows[0].total_overnight);
-                driverExtraRitDekat = parseInt(driverResult.rows[0].extra_rit_dekat);
-                driverExtraRitJauh = parseInt(driverResult.rows[0].extra_rit_jauh);
+                driverExtraRit = parseInt(driverResult.rows[0].extra_rit, 10) || 0;
 
                 driverSubuhAmount = driverSubuhDays * parseFloat(emp.driver_subuh_allowance);
                 driverRitAmount = driverRitTotal * parseFloat(emp.driver_rit_allowance);
                 driverOvernightAmount = driverOvernightDays * parseFloat(emp.driver_inap_allowance);
-                driverRitaseDekatAmount = driverExtraRitDekat * parseFloat(emp.driver_ritase_dekat_allowance);
-                driverRitaseJauhAmount = driverExtraRitJauh * parseFloat(emp.driver_ritase_jauh_allowance);
-                driverRitaseAmount = driverRitaseDekatAmount + driverRitaseJauhAmount;
+                driverRitaseAmount = driverExtraRit * parseFloat(emp.driver_ritase_allowance);
                 driverTotalAllowance = driverSubuhAmount + driverRitAmount + driverOvernightAmount + driverRitaseAmount;
             }
 
@@ -799,10 +800,13 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                 if (emp.pos_late_deduct_grace !== null && emp.pos_late_deduct_grace !== undefined) {
                     effectiveLate.deductGrace = emp.pos_late_deduct_grace === true;
                 }
+                effectiveLate.fineEnabled = emp.pos_late_fine_enabled === true;
+                effectiveLate.fineAmount = parseFloat(emp.pos_late_fine_amount) || 0;
             }
 
             let totalEmpLateMinutes = 0;
             let totalEmpLateDeduction = 0;
+            let totalEmpLateCount = 0;
 
             // Calculate if enabled either globally or via position custom rule
             if (effectiveLate.enabled) {
@@ -883,6 +887,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                     if (rawLateMins > effectiveLate.graceMinutes) {
                         const chargedMins = effectiveLate.deductGrace ? (rawLateMins - effectiveLate.graceMinutes) : rawLateMins;
                         totalEmpLateMinutes += chargedMins;
+                        totalEmpLateCount += 1;
 
                         if (effectiveLate.mode === 'per_hour' && effectiveLate.hourRound === 'round_up_daily') {
                             const dayHours = Math.ceil(chargedMins / 60);
@@ -904,6 +909,10 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                         const totalHours = Math.floor(totalEmpLateMinutes / 60);
                         totalEmpLateDeduction = Math.round(totalHours * effectiveLate.ratePerHour);
                     }
+                }
+
+                if (effectiveLate.fineEnabled && effectiveLate.fineAmount > 0 && totalEmpLateCount > 0) {
+                    totalEmpLateDeduction += totalEmpLateCount * effectiveLate.fineAmount;
                 }
             }
 
@@ -937,7 +946,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                 salaryType, workingDays,
                 driverSubuhDays, driverSubuhAmount, driverRitTotal, driverRitAmount,
                 driverOvernightDays, driverOvernightAmount, driverTotalAllowance,
-                driverExtraRitDekat, driverExtraRitJauh, driverRitaseDekatAmount, driverRitaseJauhAmount,
+                driverExtraRit, 0, driverRitaseAmount, 0,
                 tuangAmount, tuangDays, appreciationAllowance,
                 totalEmpLateMinutes, totalEmpLateDeduction
             ]);

@@ -137,7 +137,9 @@ pool.query(`
     ADD COLUMN IF NOT EXISTS late_deduction_rate_per_hour DECIMAL(15,2) DEFAULT 0,
     ADD COLUMN IF NOT EXISTS late_deduction_hour_round VARCHAR(30) DEFAULT 'round_up',
     ADD COLUMN IF NOT EXISTS late_grace_period_minutes INTEGER DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS late_deduct_grace_period BOOLEAN DEFAULT FALSE;
+    ADD COLUMN IF NOT EXISTS late_deduct_grace_period BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS late_fine_enabled BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS late_fine_amount DECIMAL(15,2) DEFAULT 0;
 `).catch((err) => console.warn('DB patch payroll late deductions & position rules:', err.message));
 pool.query(`ALTER TABLE employee_loans ADD COLUMN IF NOT EXISTS installment_period VARCHAR(10) NOT NULL DEFAULT 'monthly'`)
   .catch((err) => console.warn('DB patch installment_period:', err.message));
@@ -279,6 +281,23 @@ pool.query(`
     ADD COLUMN IF NOT EXISTS meal_allowance_period VARCHAR(10) DEFAULT 'monthly',
     ADD COLUMN IF NOT EXISTS appreciation_allowance_period VARCHAR(10) DEFAULT 'monthly'
 `).catch((err) => console.warn('DB patch employee_details driver/bpjs columns:', err.message));
+pool.query(`
+  UPDATE employee_details
+  SET driver_ritase_allowance = CASE
+        WHEN COALESCE(driver_ritase_allowance, 0) > 0 THEN driver_ritase_allowance
+        WHEN COALESCE(driver_ritase_dekat_allowance, 0) > 0 THEN driver_ritase_dekat_allowance
+        ELSE COALESCE(driver_ritase_jauh_allowance, 0)
+      END
+  WHERE COALESCE(driver_ritase_allowance, 0) = 0
+    AND (COALESCE(driver_ritase_dekat_allowance, 0) > 0 OR COALESCE(driver_ritase_jauh_allowance, 0) > 0)
+`).catch((err) => console.warn('DB patch unified ritase allowance:', err.message));
+pool.query(`
+  UPDATE driver_activities
+  SET ritase_dekat = GREATEST(COALESCE(rit_count, 1) - 1, 0),
+      ritase_jauh = 0
+  WHERE COALESCE(ritase_dekat, 0) <> GREATEST(COALESCE(rit_count, 1) - 1, 0)
+     OR COALESCE(ritase_jauh, 0) <> 0
+`).catch((err) => console.warn('DB patch unified ritase count:', err.message));
 
 async function ensurePrerequisiteUniques() {
   const stmts = [

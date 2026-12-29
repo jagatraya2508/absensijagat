@@ -22,7 +22,9 @@ export default function AdminPositions() {
         late_deduction_rate_per_hour: 25000,
         late_deduction_hour_round: 'round_up',
         late_grace_period_minutes: 0,
-        late_deduct_grace_period: false
+        late_deduct_grace_period: false,
+        late_fine_enabled: false,
+        late_fine_amount: 0
     };
 
     const [formData, setFormData] = useState(defaultFormData);
@@ -63,7 +65,9 @@ export default function AdminPositions() {
                 late_deduction_rate_per_hour: parseFloat(pos.late_deduction_rate_per_hour) || 25000,
                 late_deduction_hour_round: pos.late_deduction_hour_round || 'round_up',
                 late_grace_period_minutes: parseInt(pos.late_grace_period_minutes, 10) || 0,
-                late_deduct_grace_period: pos.late_deduct_grace_period === true
+                late_deduct_grace_period: pos.late_deduct_grace_period === true,
+                late_fine_enabled: pos.late_fine_enabled === true,
+                late_fine_amount: parseFloat(pos.late_fine_amount) || 0
             });
         } else {
             setFormData({ ...defaultFormData });
@@ -94,7 +98,9 @@ export default function AdminPositions() {
                 late_deduction_rate_per_hour: parseFloat(formData.late_deduction_rate_per_hour) || 0,
                 late_deduction_hour_round: formData.late_deduction_hour_round || 'round_up',
                 late_grace_period_minutes: parseInt(formData.late_grace_period_minutes, 10) || 0,
-                late_deduct_grace_period: formData.late_deduct_grace_period === true
+                late_deduct_grace_period: formData.late_deduct_grace_period === true,
+                late_fine_enabled: formData.late_fine_enabled === true,
+                late_fine_amount: parseFloat(formData.late_fine_amount) || 0
             };
 
             if (formData.id) {
@@ -631,6 +637,30 @@ export default function AdminPositions() {
                                                         />
                                                         Potong seluruh menit jika lewat toleransi
                                                     </label>
+
+                                                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.78rem', color: 'var(--gray-300, #cbd5e1)' }}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={formData.late_fine_enabled}
+                                                            onChange={e => setFormData({ ...formData, late_fine_enabled: e.target.checked })}
+                                                            style={{ width: 14, height: 14, cursor: 'pointer' }}
+                                                        />
+                                                        Tambah denda tetap per 1 kali terlambat
+                                                    </label>
+                                                    {formData.late_fine_enabled && (
+                                                        <div className="form-group" style={{ marginBottom: 0 }}>
+                                                            <label className="form-label" style={{ fontSize: '0.78rem' }}>Nominal Denda per 1 Kali Terlambat (Rp)</label>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="1000"
+                                                                className="form-input"
+                                                                style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem' }}
+                                                                value={formData.late_fine_amount}
+                                                                onChange={e => setFormData({ ...formData, late_fine_amount: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                                            />
+                                                        </div>
+                                                    )}
                                                 </>
                                             )}
                                         </div>

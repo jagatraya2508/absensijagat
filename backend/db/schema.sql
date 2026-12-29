@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS positions (
     late_deduction_hour_round VARCHAR(30) DEFAULT 'round_up',
     late_grace_period_minutes INTEGER DEFAULT 0,
     late_deduct_grace_period BOOLEAN DEFAULT FALSE,
+    late_fine_enabled BOOLEAN DEFAULT FALSE,
+    late_fine_amount DECIMAL(15,2) DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -814,6 +816,9 @@ INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_national', '75
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_offday', '50000') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('overtime_after_shift_mode', 'required') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_request_mode', 'required') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('driver_activity_admin_skip_checkin', 'false') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('late_fine_enabled', 'false') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('late_fine_amount', '0') ON CONFLICT DO NOTHING;
 
 -- Tabel License Info
 CREATE TABLE IF NOT EXISTS license_info (

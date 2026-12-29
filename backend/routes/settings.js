@@ -906,7 +906,9 @@ router.get('/late-deduction', authenticateToken, hasPermission('admin.settings')
                 'late_grace_period_minutes',
                 'late_deduct_grace_period',
                 'late_exempt_approved_leave',
-                'late_fallback_start_time'
+                'late_fallback_start_time',
+                'late_fine_enabled',
+                'late_fine_amount'
             )`
         );
         const config = {
@@ -918,7 +920,9 @@ router.get('/late-deduction', authenticateToken, hasPermission('admin.settings')
             late_grace_period_minutes: 0,
             late_deduct_grace_period: false,
             late_exempt_approved_leave: true,
-            late_fallback_start_time: '08:00'
+            late_fallback_start_time: '08:00',
+            late_fine_enabled: false,
+            late_fine_amount: 0
         };
         result.rows.forEach(r => {
             if (r.key === 'late_deduction_enabled') config.late_deduction_enabled = r.value === 'true';
@@ -930,6 +934,8 @@ router.get('/late-deduction', authenticateToken, hasPermission('admin.settings')
             else if (r.key === 'late_deduct_grace_period') config.late_deduct_grace_period = r.value === 'true';
             else if (r.key === 'late_exempt_approved_leave') config.late_exempt_approved_leave = r.value !== 'false';
             else if (r.key === 'late_fallback_start_time') config.late_fallback_start_time = r.value || '08:00';
+            else if (r.key === 'late_fine_enabled') config.late_fine_enabled = r.value === 'true';
+            else if (r.key === 'late_fine_amount') config.late_fine_amount = parseFloat(r.value) || 0;
         });
         res.json(config);
     } catch (error) {
@@ -949,7 +955,9 @@ router.put('/late-deduction', authenticateToken, hasPermission('admin.settings')
             late_grace_period_minutes,
             late_deduct_grace_period,
             late_exempt_approved_leave,
-            late_fallback_start_time
+            late_fallback_start_time,
+            late_fine_enabled,
+            late_fine_amount
         } = req.body;
 
         const entries = [
@@ -961,7 +969,9 @@ router.put('/late-deduction', authenticateToken, hasPermission('admin.settings')
             ['late_grace_period_minutes', String(Math.max(0, parseInt(late_grace_period_minutes, 10) || 0))],
             ['late_deduct_grace_period', String(!!late_deduct_grace_period)],
             ['late_exempt_approved_leave', String(late_exempt_approved_leave !== false)],
-            ['late_fallback_start_time', late_fallback_start_time ? String(late_fallback_start_time).trim() : '08:00']
+            ['late_fallback_start_time', late_fallback_start_time ? String(late_fallback_start_time).trim() : '08:00'],
+            ['late_fine_enabled', String(!!late_fine_enabled)],
+            ['late_fine_amount', String(Math.max(0, parseFloat(late_fine_amount) || 0))]
         ];
 
         for (const [key, val] of entries) {
@@ -999,6 +1009,36 @@ router.get('/driver-picker', authenticateToken, hasPermission('admin.settings'),
         });
     } catch (error) {
         console.error('Get driver picker settings error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.get('/driver-activity-checkin', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT value FROM settings WHERE key = 'driver_activity_admin_skip_checkin'`
+        );
+        res.json({ allow_admin_skip_checkin: result.rows[0]?.value === 'true' });
+    } catch (error) {
+        console.error('Get driver activity check-in setting error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.put('/driver-activity-checkin', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
+    try {
+        const allow = req.body?.allow_admin_skip_checkin === true || req.body?.allow_admin_skip_checkin === 'true';
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('driver_activity_admin_skip_checkin', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [allow ? 'true' : 'false']
+        );
+        res.json({
+            message: 'Pengaturan proses aktivitas tanpa absen berhasil disimpan',
+            allow_admin_skip_checkin: allow
+        });
+    } catch (error) {
+        console.error('Update driver activity check-in setting error:', error);
         res.status(500).json({ error: 'Terjadi kesalahan server' });
     }
 });

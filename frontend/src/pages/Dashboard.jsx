@@ -352,12 +352,6 @@ export default function Dashboard() {
                         <MenuIcon name="Camera" className="bg-blue-100 text-blue-600" />
                         <span className="menu-label">Absensi</span>
                     </Link>
-                    {hasPermission('admin.driver_activities') && (
-                        <Link to="/driver-activity" className="menu-item">
-                            <MenuIcon name="Truck" className="bg-orange-100 text-orange-600" />
-                            <span className="menu-label">Catat Driver</span>
-                        </Link>
-                    )}
                     {/* Kiosk Mode */}
                     {hasPermission('admin.kiosk') && (
                         <Link to="/kiosk" className="menu-item">
@@ -365,21 +359,15 @@ export default function Dashboard() {
                             <span className="menu-label">Mode Kiosk</span>
                         </Link>
                     )}
-                    <Link to="/overtime" className="menu-item">
-                        <MenuIcon name="Clock" className="bg-orange-100 text-orange-600" />
-                        <span className="menu-label">Lembur</span>
-                    </Link>
-                    <Link to="/manual-attendance" className="menu-item">
-                        <MenuIcon name="ClipboardPen" className="bg-amber-100 text-amber-600" />
-                        <span className="menu-label">Pengajuan Absen</span>
-                    </Link>
+                    {hasPermission('admin.driver_activities') && (
+                        <Link to="/driver-activity" className="menu-item">
+                            <MenuIcon name="Truck" className="bg-orange-100 text-orange-600" />
+                            <span className="menu-label">Catat Driver</span>
+                        </Link>
+                    )}
                     <Link to="/history" className="menu-item">
                         <MenuIcon name="History" className="bg-cyan-100 text-cyan-600" />
                         <span className="menu-label">Riwayat</span>
-                    </Link>
-                    <Link to="/leaves" className="menu-item">
-                        <MenuIcon name="FileText" className="bg-green-100 text-green-600" />
-                        <span className="menu-label">Izin & Cuti</span>
                     </Link>
                     <Link to="/schedule" className="menu-item">
                         <MenuIcon name="Calendar" className="bg-purple-100 text-purple-600" />
@@ -414,6 +402,27 @@ export default function Dashboard() {
                         <MenuIcon name="LogOut" className="bg-red-100 text-red-600" />
                         <span className="menu-label">Logout</span>
                     </button>
+                </div>
+
+                <div className="dashboard-section-header">
+                    <span className="dashboard-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <Icon name="ClipboardList" size={16} /> Pengajuan
+                    </span>
+                    <span className="dashboard-section-line" />
+                </div>
+                <div className="menu-grid mb-4">
+                    <Link to="/overtime" className="menu-item">
+                        <MenuIcon name="Clock" className="bg-orange-100 text-orange-600" />
+                        <span className="menu-label">Lembur</span>
+                    </Link>
+                    <Link to="/manual-attendance" className="menu-item">
+                        <MenuIcon name="ClipboardPen" className="bg-amber-100 text-amber-600" />
+                        <span className="menu-label">Absen</span>
+                    </Link>
+                    <Link to="/leaves" className="menu-item">
+                        <MenuIcon name="FileText" className="bg-green-100 text-green-600" />
+                        <span className="menu-label">Izin & Cuti</span>
+                    </Link>
                 </div>
 
                 {/* ===== MENU MANAGER ===== */}

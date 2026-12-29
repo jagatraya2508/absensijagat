@@ -418,8 +418,7 @@ export default function AdminPayroll() {
             ['driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount],
             ['driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount],
             ['driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount],
-            ['driver_ritase_dekat', `Uang Ritase Dekat (${slip.driver_extra_rit_dekat || 0} trip)`, slip.driver_ritase_dekat_amount],
-            ['driver_ritase_jauh', `Uang Ritase Jauh (${slip.driver_extra_rit_jauh || 0} trip)`, slip.driver_ritase_jauh_amount],
+            ['driver_ritase', `Uang Ritase (${(parseInt(slip.driver_extra_rit_dekat, 10) || 0) + (parseInt(slip.driver_extra_rit_jauh, 10) || 0)} trip)`, (parseFloat(slip.driver_ritase_dekat_amount) || 0) + (parseFloat(slip.driver_ritase_jauh_amount) || 0)],
             ['tuang', `Insentif Tuang (${slip.tuang_days || 0} hari)`, slip.tuang_amount],
         ].filter(([key, , amount]) => payslipShows(slipConfig, key, amount));
         const base = parseFloat(slip.basic_salary) || 1;

@@ -641,6 +641,11 @@ export const settingsAPI = {
         method: 'PUT',
         body: JSON.stringify(data),
     }),
+    getDriverActivityCheckin: () => request('/settings/driver-activity-checkin'),
+    updateDriverActivityCheckin: (data) => request('/settings/driver-activity-checkin', {
+        method: 'PUT',
+        body: JSON.stringify(data),
+    }),
 };
 
 // Database backup & restore (admin only)
@@ -890,6 +895,7 @@ export const employmentStatusesAPI = {
 
 export const driverSalaryRatesAPI = {
     getAll: () => request('/driver-salary-rates'),
+    getCrewOptions: () => request('/driver-salary-rates/crew-options'),
     create: (data) => request('/driver-salary-rates', {
         method: 'POST',
         body: JSON.stringify(data),
@@ -956,14 +962,59 @@ export const positionsAPI = {
         }),
 };
 
+function downloadDriverActivityFile(path, params, extension) {
+    const token = localStorage.getItem('token');
+    const query = new URLSearchParams(
+        Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    ).toString();
+    const url = `${API_BASE}${path}?${query}`;
+    return fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+        .then(async (res) => {
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || `Gagal mengunduh ${extension.toUpperCase()}`);
+            }
+            return res.blob();
+        })
+        .then((blob) => {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `laporan-aktivitas-naker-${params.start_date || 'awal'}-${params.end_date || 'akhir'}.${extension}`;
+            link.click();
+        });
+}
+
 // Driver Activities API
 export const driverActivitiesAPI = {
     getAll: (params = {}) => {
-        const query = new URLSearchParams(params).toString();
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
         return request(`/driver-activities?${query}`);
     },
+    getReport: (params = {}) => {
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
+        return request(`/driver-activities/report?${query}`);
+    },
+    getReportPeople: (params = {}) => {
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
+        return request(`/driver-activities/report-people${query ? `?${query}` : ''}`);
+    },
+    getReportDivisions: () => request('/driver-activities/report-divisions'),
+    exportReportPDF: (params = {}) => downloadDriverActivityFile('/driver-activities/export/report/pdf', params, 'pdf'),
+    exportReportExcel: (params = {}) => downloadDriverActivityFile('/driver-activities/export/report/excel', params, 'xlsx'),
     getSummary: (month, year) => request(`/driver-activities/summary?month=${month}&year=${year}`),
-    getDrivers: () => request('/driver-activities/drivers'),
+    getDrivers: (params = {}) => {
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
+        return request(`/driver-activities/drivers${query ? `?${query}` : ''}`);
+    },
+    getCheckinStatus: (userId, date) => request(`/driver-activities/checkin-status?user_id=${encodeURIComponent(userId)}&date=${encodeURIComponent(date)}`),
     create: (data) => request('/driver-activities', {
         method: 'POST',
         body: JSON.stringify(data),

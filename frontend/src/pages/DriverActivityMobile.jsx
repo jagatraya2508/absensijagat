@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { driverActivitiesAPI, vehicleTypesAPI } from '../utils/api';
 import { todayYmd } from '../utils/appTime';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import Icon from '../components/Icon';
 
 function dateOnly(value) {
@@ -43,16 +44,18 @@ function emptyForm(driver, today) {
         rit_notes: '',
         is_overnight: false,
         notes: '',
-        ritase_dekat: 0,
-        ritase_jauh: 0,
         vehicle_type_id: driver?.vehicle_type_id || ''
     };
 }
 
 export default function DriverActivityMobile() {
-    const { logout, isDriverActivityOnly } = useAuth();
+    const { logout, isDriverActivityOnly, isAdminUser, hasPermission } = useAuth();
+    const { settings } = useSettings();
     const navigate = useNavigate();
     const driverOnly = isDriverActivityOnly();
+    const canSkipCheckin = settings.driver_activity_admin_skip_checkin === 'true'
+        && !driverOnly
+        && (isAdminUser() || hasPermission('admin.driver_activity_skip_checkin'));
     const today = todayYmd();
     const [drivers, setDrivers] = useState([]);
     const [vehicleTypes, setVehicleTypes] = useState([]);
@@ -77,7 +80,7 @@ export default function DriverActivityMobile() {
             const month = parseInt(today.slice(5, 7), 10);
             const year = parseInt(today.slice(0, 4), 10);
             const [driverRows, vehicleRows, activityRows] = await Promise.all([
-                driverActivitiesAPI.getDrivers(),
+                driverActivitiesAPI.getDrivers({ date: today }),
                 vehicleTypesAPI.getAll().catch(() => []),
                 driverActivitiesAPI.getAll({ month, year })
             ]);
@@ -111,6 +114,10 @@ export default function DriverActivityMobile() {
     }, [drivers, search]);
 
     function openDriver(driver) {
+        if (!driver.checked_in && !canSkipCheckin) {
+            setError(`${driver.name} belum absen masuk hari ini. Aktivitas baru bisa dicatat setelah check-in.`);
+            return;
+        }
         const existing = (todayByDriver.get(String(driver.id)) || [])[0] || null;
         setSelectedDriver(driver);
         setEditId(existing?.id || null);
@@ -126,8 +133,6 @@ export default function DriverActivityMobile() {
                 rit_notes: existing.rit_notes || '',
                 is_overnight: !!existing.is_overnight,
                 notes: existing.notes || existing.rit_notes || '',
-                ritase_dekat: existing.ritase_dekat || 0,
-                ritase_jauh: existing.ritase_jauh || 0,
                 vehicle_type_id: existing.vehicle_type_id || driver.vehicle_type_id || ''
             });
         } else {
@@ -136,31 +141,19 @@ export default function DriverActivityMobile() {
     }
 
     function changeRit(delta) {
-        setFormData((prev) => {
-            const ritCount = Math.max(1, (prev.rit_count || 1) + delta);
-            const extra = Math.max(0, ritCount - 1);
-            let dekat = prev.ritase_dekat || 0;
-            let jauh = prev.ritase_jauh || 0;
-            if (delta > 0) dekat += 1;
-            if (dekat + jauh > extra) {
-                if (dekat > extra) {
-                    dekat = extra;
-                    jauh = 0;
-                } else {
-                    jauh = extra - dekat;
-                }
-            }
-            if (extra === 0) {
-                dekat = 0;
-                jauh = 0;
-            }
-            return { ...prev, rit_count: ritCount, ritase_dekat: dekat, ritase_jauh: jauh };
-        });
+        setFormData((prev) => ({
+            ...prev,
+            rit_count: Math.max(1, (prev.rit_count || 1) + delta)
+        }));
     }
 
     async function handleSave(e) {
         e.preventDefault();
         if (!formData.user_id) return;
+        if (!selectedDriver?.checked_in && !canSkipCheckin) {
+            setError(`${selectedDriver?.name || 'Driver'} belum absen masuk hari ini. Aktivitas baru bisa dicatat setelah check-in.`);
+            return;
+        }
         setSaving(true);
         setError('');
         try {
@@ -219,6 +212,11 @@ export default function DriverActivityMobile() {
                         <div>
                             <div className="driver-gate-date">{new Date(`${today}T12:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div>
                             <div className="driver-gate-count">{recordedCount} dari {drivers.length} driver sudah dicatat hari ini</div>
+                            <div className="driver-gate-count">
+                                {canSkipCheckin
+                                    ? 'Admin dapat memproses aktivitas meskipun driver atau kenek belum absen masuk.'
+                                    : 'Aktivitas hanya bisa dicatat setelah driver atau kenek absen masuk.'}
+                            </div>
                         </div>
                         {!driverOnly && (
                             <Link to="/admin/driver-activities" className="btn btn-outline btn-sm">Rekap Admin</Link>
@@ -250,7 +248,7 @@ export default function DriverActivityMobile() {
                                     <button
                                         key={driver.id}
                                         type="button"
-                                        className={`driver-gate-item${recorded ? ' is-done' : ''}`}
+                                        className={`driver-gate-item${recorded ? ' is-done' : ''}${driver.checked_in || canSkipCheckin ? '' : ' is-locked'}`}
                                         onClick={() => openDriver(driver)}
                                     >
                                         <div className="driver-gate-item-main">
@@ -260,7 +258,7 @@ export default function DriverActivityMobile() {
                                                     <div className="driver-gate-meta">{driver.employee_id}{driver.vehicle_type_name ? ` · ${driver.vehicle_type_name}` : ''}</div>
                                                 </div>
                                                 <div className="driver-gate-status">
-                                                    {recorded ? 'Sudah dicatat' : 'Belum dicatat'}
+                                                    {!driver.checked_in ? (canSkipCheckin ? 'Belum absen · admin' : 'Belum absen masuk') : (recorded ? 'Sudah dicatat' : 'Belum dicatat')}
                                                 </div>
                                             </div>
                                             <div className="driver-gate-facts">
@@ -352,34 +350,6 @@ export default function DriverActivityMobile() {
                     {formData.rit_count > 1 && (
                         <div className="driver-gate-ritase">
                             <div>Ritase tambahan: {formData.rit_count - 1} trip</div>
-                            <div className="driver-gate-ritase-row">
-                                <span>Dekat</span>
-                                <div className="driver-gate-stepper">
-                                    <button type="button" onClick={() => setFormData((prev) => {
-                                        const dekat = Math.max(0, (prev.ritase_dekat || 0) - 1);
-                                        return { ...prev, ritase_dekat: dekat, ritase_jauh: (prev.rit_count - 1) - dekat };
-                                    })}>−</button>
-                                    <strong>{formData.ritase_dekat}</strong>
-                                    <button type="button" onClick={() => setFormData((prev) => {
-                                        const dekat = Math.min(prev.rit_count - 1, (prev.ritase_dekat || 0) + 1);
-                                        return { ...prev, ritase_dekat: dekat, ritase_jauh: (prev.rit_count - 1) - dekat };
-                                    })}>+</button>
-                                </div>
-                            </div>
-                            <div className="driver-gate-ritase-row">
-                                <span>Jauh</span>
-                                <div className="driver-gate-stepper">
-                                    <button type="button" onClick={() => setFormData((prev) => {
-                                        const jauh = Math.max(0, (prev.ritase_jauh || 0) - 1);
-                                        return { ...prev, ritase_jauh: jauh, ritase_dekat: (prev.rit_count - 1) - jauh };
-                                    })}>−</button>
-                                    <strong>{formData.ritase_jauh}</strong>
-                                    <button type="button" onClick={() => setFormData((prev) => {
-                                        const jauh = Math.min(prev.rit_count - 1, (prev.ritase_jauh || 0) + 1);
-                                        return { ...prev, ritase_jauh: jauh, ritase_dekat: (prev.rit_count - 1) - jauh };
-                                    })}>+</button>
-                                </div>
-                            </div>
                         </div>
                     )}
 

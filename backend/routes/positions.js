@@ -291,7 +291,9 @@ router.post('/', async (req, res) => {
         late_deduction_rate_per_hour,
         late_deduction_hour_round,
         late_grace_period_minutes,
-        late_deduct_grace_period
+        late_deduct_grace_period,
+        late_fine_enabled,
+        late_fine_amount
     } = req.body;
 
     if (!name) {
@@ -304,8 +306,9 @@ router.post('/', async (req, res) => {
                 use_custom_late_deduction, late_deduction_enabled, late_deduction_mode,
                 late_deduction_rate_per_minute, late_deduction_rate_per_hour,
                 late_deduction_hour_round, late_grace_period_minutes, late_deduct_grace_period,
+                late_fine_enabled, late_fine_amount,
                 updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP) RETURNING *`,
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP) RETURNING *`,
             [
                 name,
                 description || null,
@@ -316,7 +319,9 @@ router.post('/', async (req, res) => {
                 parseFloat(late_deduction_rate_per_hour) || 0,
                 late_deduction_hour_round || 'round_up',
                 parseInt(late_grace_period_minutes, 10) || 0,
-                late_deduct_grace_period === true
+                late_deduct_grace_period === true,
+                late_fine_enabled === true,
+                parseFloat(late_fine_amount) || 0
             ]
         );
         res.status(201).json(result.rows[0]);
@@ -341,7 +346,9 @@ router.put('/:id', async (req, res) => {
         late_deduction_rate_per_hour,
         late_deduction_hour_round,
         late_grace_period_minutes,
-        late_deduct_grace_period
+        late_deduct_grace_period,
+        late_fine_enabled,
+        late_fine_amount
     } = req.body;
 
     if (!name) {
@@ -360,8 +367,10 @@ router.put('/:id', async (req, res) => {
                 late_deduction_hour_round = $8,
                 late_grace_period_minutes = $9,
                 late_deduct_grace_period = $10,
+                late_fine_enabled = $11,
+                late_fine_amount = $12,
                 updated_at = CURRENT_TIMESTAMP 
-            WHERE id = $11 RETURNING *`,
+            WHERE id = $13 RETURNING *`,
             [
                 name,
                 description || null,
@@ -373,6 +382,8 @@ router.put('/:id', async (req, res) => {
                 late_deduction_hour_round || 'round_up',
                 parseInt(late_grace_period_minutes, 10) || 0,
                 late_deduct_grace_period === true,
+                late_fine_enabled === true,
+                parseFloat(late_fine_amount) || 0,
                 id
             ]
         );

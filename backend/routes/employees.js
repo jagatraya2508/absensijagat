@@ -278,7 +278,7 @@ router.get('/', authenticateToken, hasPermission('admin.employees'), async (req,
                    COALESCE(ed.transport_allowance, 0) as transport_allowance,
                    COALESCE(ed.meal_allowance, 0) as meal_allowance,
                    COALESCE(ed.overtime_rate, 50000) as overtime_rate,
-                   ed.is_driver, ed.is_collector, ed.is_sales, ed.use_tracking, COALESCE(ed.receives_tuang, true) as receives_tuang, ed.driver_subuh_allowance, ed.driver_rit_allowance, ed.driver_inap_allowance, ed.driver_ritase_dekat_allowance, ed.driver_ritase_jauh_allowance,
+                   ed.is_driver, ed.is_collector, ed.is_sales, ed.use_tracking, COALESCE(ed.receives_tuang, true) as receives_tuang, ed.driver_subuh_allowance, ed.driver_rit_allowance, ed.driver_inap_allowance, ed.driver_ritase_allowance, ed.driver_ritase_dekat_allowance, ed.driver_ritase_jauh_allowance,
                    ed.bpjs_kes_enrolled, ed.bpjs_jht_enrolled, ed.bpjs_jp_enrolled, ed.bpjs_jkk_enrolled, ed.bpjs_jkm_enrolled, ed.pph21_enabled,
                    ed.bpjs_kes_employee_rate, ed.bpjs_kes_company_rate, ed.bpjs_jht_employee_rate, ed.bpjs_jht_company_rate,
                    ed.bpjs_jp_employee_rate, ed.bpjs_jp_company_rate, ed.bpjs_jkk_rate, ed.bpjs_jkm_rate,
@@ -920,7 +920,7 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
             basic_salary, salary_type, transport_allowance, meal_allowance, appreciation_allowance, overtime_rate,
             transport_allowance_period, meal_allowance_period, appreciation_allowance_period,
             tax_status, emergency_contact_name, emergency_contact_phone,
-            is_driver, driver_role, use_salary_list, is_collector, is_sales, use_tracking, driver_subuh_allowance, driver_rit_allowance, driver_inap_allowance, driver_ritase_dekat_allowance, driver_ritase_jauh_allowance,
+            is_driver, driver_role, use_salary_list, is_collector, is_sales, use_tracking, driver_subuh_allowance, driver_rit_allowance, driver_inap_allowance, driver_ritase_allowance, driver_ritase_dekat_allowance, driver_ritase_jauh_allowance,
             bpjs_kes_enrolled, bpjs_jht_enrolled, bpjs_jp_enrolled, bpjs_jkk_enrolled, bpjs_jkm_enrolled, pph21_enabled,
             bpjs_kes_employee_rate, bpjs_kes_company_rate, bpjs_jht_employee_rate, bpjs_jht_company_rate,
             bpjs_jp_employee_rate, bpjs_jp_company_rate, bpjs_jkk_rate, bpjs_jkm_rate,
@@ -931,6 +931,7 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
 
 
         const trackingEnabled = !!(use_tracking || is_driver || is_collector || is_sales);
+        const ritaseRate = parseFloat(driver_ritase_allowance ?? driver_ritase_dekat_allowance ?? driver_ritase_jauh_allowance) || 0;
 
         let nextEmploymentStatus;
         if (employment_status !== undefined) {
@@ -1076,7 +1077,7 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
             npwp || null, bpjs_kesehatan_no || null, bpjs_ketenagakerjaan_no || null,
             resolvedBasicSalary, salary_type || 'monthly', transport_allowance || 0, meal_allowance || 0, appreciation_allowance || 0, overtime_rate || 50000,
             tax_status || 'TK/0', emergency_contact_name || null, emergency_contact_phone || null,
-            is_driver || false, is_collector || false, is_sales || false, trackingEnabled, driver_subuh_allowance || 0, driver_rit_allowance || 0, driver_inap_allowance || 0, driver_ritase_dekat_allowance || 0, driver_ritase_jauh_allowance || 0,
+            is_driver || false, is_collector || false, is_sales || false, trackingEnabled, driver_subuh_allowance || 0, driver_rit_allowance || 0, driver_inap_allowance || 0, ritaseRate, ritaseRate,
             bpjs_kes_enrolled !== false, bpjs_jht_enrolled !== false, bpjs_jp_enrolled !== false, bpjs_jkk_enrolled !== false, bpjs_jkm_enrolled !== false, pph21_enabled !== false,
             bpjs_kes_employee_rate || null, bpjs_kes_company_rate || null, bpjs_jht_employee_rate || null, bpjs_jht_company_rate || null,
             bpjs_jp_employee_rate || null, bpjs_jp_company_rate || null, bpjs_jkk_rate || null, bpjs_jkm_rate || null,
@@ -1086,6 +1087,14 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
         await pool.query(
             'UPDATE employee_details SET driver_role = $2, use_salary_list = $3 WHERE user_id = $1',
             [id, driverRole, salaryFromList]
+        );
+        await pool.query(
+            `UPDATE employee_details
+             SET driver_ritase_allowance = $2,
+                 driver_ritase_dekat_allowance = $2,
+                 driver_ritase_jauh_allowance = $2
+             WHERE user_id = $1`,
+            [id, ritaseRate]
         );
 
         await pool.query(`

@@ -34,6 +34,7 @@ const AVAILABLE_PERMISSIONS = [
     { key: 'admin.off_days', label: 'Atur Libur', category: 'Pimpinan' },
     { key: 'admin.announcements', label: 'Kelola Pengumuman', category: 'Pimpinan' },
     { key: 'admin.driver_activities', label: 'Aktivitas Driver', category: 'Pimpinan' },
+    { key: 'admin.driver_activity_skip_checkin', label: 'Proses Aktivitas Tanpa Absen', category: 'Pimpinan' },
     { key: 'admin.driver_tracking', label: 'Tracking Kunjungan', category: 'Pimpinan' },
     { key: 'admin.daily_work_report', label: 'Review Laporan Harian', category: 'Pimpinan' },
     { key: 'admin.reports', label: 'Laporan Absensi', category: 'Pimpinan' },

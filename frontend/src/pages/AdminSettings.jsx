@@ -355,7 +355,9 @@ export default function AdminSettings() {
         late_grace_period_minutes: 0,
         late_deduct_grace_period: false,
         late_exempt_approved_leave: true,
-        late_fallback_start_time: '08:00'
+        late_fallback_start_time: '08:00',
+        late_fine_enabled: false,
+        late_fine_amount: 0
     });
     const [lateDeductionLoading, setLateDeductionLoading] = useState(false);
     const [lateDeductionMessage, setLateDeductionMessage] = useState({ type: '', text: '' });
@@ -379,6 +381,9 @@ export default function AdminSettings() {
     const [driverPickerLoading, setDriverPickerLoading] = useState(false);
     const [driverPickerMessage, setDriverPickerMessage] = useState({ type: '', text: '' });
     const [driverPickerSearch, setDriverPickerSearch] = useState('');
+    const [allowAdminSkipCheckin, setAllowAdminSkipCheckin] = useState(settings.driver_activity_admin_skip_checkin === 'true');
+    const [skipCheckinLoading, setSkipCheckinLoading] = useState(false);
+    const [skipCheckinMessage, setSkipCheckinMessage] = useState({ type: '', text: '' });
 
     useEffect(() => {
         settingsAPI.getDriverPicker().then(res => {
@@ -410,6 +415,30 @@ export default function AdminSettings() {
                 : [...current, name];
             return { ...prev, values: { ...prev.values, [prev.mode]: next } };
         });
+    };
+
+    useEffect(() => {
+        settingsAPI.getDriverActivityCheckin().then((res) => {
+            setAllowAdminSkipCheckin(!!res?.allow_admin_skip_checkin);
+        }).catch((err) => {
+            console.warn('Failed to load driver activity check-in setting:', err);
+        });
+    }, []);
+
+    const handleSkipCheckinSave = async () => {
+        setSkipCheckinLoading(true);
+        setSkipCheckinMessage({ type: '', text: '' });
+        try {
+            await settingsAPI.updateDriverActivityCheckin({
+                allow_admin_skip_checkin: allowAdminSkipCheckin
+            });
+            await fetchSettings();
+            setSkipCheckinMessage({ type: 'success', text: 'Pengaturan proses aktivitas tanpa absen berhasil disimpan.' });
+        } catch (error) {
+            setSkipCheckinMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan proses aktivitas tanpa absen' });
+        } finally {
+            setSkipCheckinLoading(false);
+        }
     };
 
     const handleDriverPickerSave = async () => {
@@ -651,7 +680,9 @@ export default function AdminSettings() {
                     late_grace_period_minutes: data.late_grace_period_minutes !== undefined ? data.late_grace_period_minutes : 0,
                     late_deduct_grace_period: data.late_deduct_grace_period === true,
                     late_exempt_approved_leave: data.late_exempt_approved_leave !== false,
-                    late_fallback_start_time: data.late_fallback_start_time || '08:00'
+                    late_fallback_start_time: data.late_fallback_start_time || '08:00',
+                    late_fine_enabled: data.late_fine_enabled === true,
+                    late_fine_amount: data.late_fine_amount !== undefined ? data.late_fine_amount : 0
                 });
             }
         } catch (error) {
@@ -1942,6 +1973,46 @@ export default function AdminSettings() {
                         </button>
                     </div>
                 </div>
+
+                <div className="card" style={{ overflow: 'visible' }}>
+                    <div className="card-header">
+                        <h2 className="card-title"><Icon name="Truck" size={16} inline /> Proses Aktivitas Tanpa Absen</h2>
+                    </div>
+                    <div style={{ padding: '0.5rem 0' }}>
+                        {skipCheckinMessage.text && (
+                            <div className={`alert alert-${skipCheckinMessage.type}`} style={{ marginBottom: '1rem' }}>
+                                <span className="alert-icon">{skipCheckinMessage.type === 'success' ? 'CheckCircle2' : 'AlertTriangle'}</span>
+                                {skipCheckinMessage.text}
+                            </div>
+                        )}
+                        <p style={{ fontSize: '0.85rem', color: 'var(--gray-600)', marginBottom: '1.25rem' }}>
+                            Jika diaktifkan, admin atau role yang diberi hak <strong>Proses Aktivitas Tanpa Absen</strong> tetap bisa mencatat aktivitas supir dan kenek meskipun mereka belum absen masuk. Akun <strong>Catat Aktivitas Driver & Kenek</strong> tetap wajib menunggu check-in.
+                        </p>
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: `1.5px solid ${allowAdminSkipCheckin ? 'var(--primary-500)' : 'var(--gray-200)'}`, borderRadius: 10, cursor: 'pointer', background: allowAdminSkipCheckin ? 'rgba(59, 130, 246, 0.06)' : 'white', marginBottom: '1.25rem' }}>
+                            <input
+                                type="checkbox"
+                                checked={allowAdminSkipCheckin}
+                                onChange={(e) => setAllowAdminSkipCheckin(e.target.checked)}
+                                style={{ marginTop: 3, accentColor: 'var(--primary-500)' }}
+                            />
+                            <span>
+                                <strong style={{ display: 'block', fontSize: '0.92rem', color: 'var(--gray-800)' }}>Izinkan admin proses aktivitas tanpa absen masuk</strong>
+                                <span style={{ display: 'block', marginTop: 4, fontSize: '0.8rem', color: 'var(--gray-600)', lineHeight: 1.45 }}>
+                                    Opsi ini hanya berlaku untuk admin. Hak yang sama bisa diberikan ke role lain di menu Kelola Role.
+                                </span>
+                            </span>
+                        </label>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleSkipCheckinSave}
+                            disabled={skipCheckinLoading}
+                            style={{ minWidth: '180px', height: '42px' }}
+                        >
+                            {skipCheckinLoading ? 'Menyimpan...' : 'Simpan Pengaturan Absen'}
+                        </button>
+                    </div>
+                </div>
                     </>
                 )}
 
@@ -2206,7 +2277,7 @@ export default function AdminSettings() {
                         }}>
                             <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>⏱️</span>
                             <div style={{ fontSize: '0.875rem', color: 'var(--gray-700, #334155)', lineHeight: 1.5 }}>
-                                <strong>Cara Kerja:</strong> Saat Payroll dihitung, sistem memeriksa jam check-in harian karyawan terhadap jadwal kerja/shift aktif mereka. Karyawan yang terlambat melewati batas toleransi akan diakumulasikan menit/jam keterlambatannya dan dikalikan dengan tarif global di bawah, kemudian otomatis mengurangi Take Home Pay pada slip gaji.
+                                <strong>Cara Kerja:</strong> Saat Payroll dihitung, sistem memeriksa jam check-in harian karyawan terhadap jadwal kerja/shift aktif mereka. Karyawan yang terlambat melewati batas toleransi akan dipotong sesuai tarif per menit atau per jam, ditambah denda tetap sekali untuk setiap kali keterlambatan jika denda diaktifkan. Total potongan ini mengurangi Take Home Pay pada slip gaji.
                                 <div style={{ marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px dashed var(--gray-300, #cbd5e1)', fontSize: '0.825rem', color: 'var(--primary-600, #2563eb)' }}>
                                     💡 <strong>Tarif Berbeda Tiap Jabatan?</strong> Pengaturan di bawah ini berlaku secara Global. Jika Anda ingin tarif atau toleransi yang berbeda untuk jabatan tertentu (atau membebaskan jabatan manajerial dari potongan), Anda dapat mengaturnya langsung di menu <a href="#/positions" style={{ textDecoration: 'underline', fontWeight: 600 }}>Data Jabatan</a>.
                                 </div>
@@ -2513,6 +2584,40 @@ export default function AdminSettings() {
                                     />
                                 </div>
                             </div>
+
+                            <div style={{
+                                marginTop: '1rem',
+                                padding: '0.9rem 1rem',
+                                borderRadius: 'var(--radius-md, 8px)',
+                                border: `1.5px solid ${lateDeductionSettings.late_fine_enabled ? 'var(--danger-500, #ef4444)' : 'var(--gray-200, #e2e8f0)'}`,
+                                background: lateDeductionSettings.late_fine_enabled ? 'rgba(239, 68, 68, 0.04)' : '#fff'
+                            }}>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--gray-700)', cursor: 'pointer', marginBottom: lateDeductionSettings.late_fine_enabled ? '0.75rem' : 0 }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={lateDeductionSettings.late_fine_enabled}
+                                        onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_fine_enabled: e.target.checked }))}
+                                        style={{ width: '16px', height: '16px' }}
+                                    />
+                                    <span>Tambah denda tetap untuk 1 kali keterlambatan</span>
+                                </label>
+                                {lateDeductionSettings.late_fine_enabled && (
+                                    <div style={{ maxWidth: 360 }}>
+                                        <label className="form-label" style={{ fontSize: '0.85rem' }}>Nominal Denda per 1 Kali Terlambat (Rp)</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="1000"
+                                            className="form-input"
+                                            value={lateDeductionSettings.late_fine_amount}
+                                            onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_fine_amount: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                                        />
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.35rem' }}>
+                                            Denda ini dikenakan sekali setiap hari karyawan terlambat melewati toleransi, di samping potongan per menit atau per jam.
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
                         {/* Interactive Simulation Preview Box */}
@@ -2523,6 +2628,7 @@ export default function AdminSettings() {
                             let charged = isLate ? (lateDeductionSettings.late_deduct_grace_period ? testMinutes - grace : testMinutes) : 0;
                             let simulatedAmount = 0;
                             let explanation = '';
+                            const fineAmount = lateDeductionSettings.late_fine_enabled ? (lateDeductionSettings.late_fine_amount || 0) : 0;
 
                             if (lateDeductionSettings.late_deduction_mode === 'per_minute') {
                                 simulatedAmount = charged * (lateDeductionSettings.late_deduction_rate_per_minute || 0);
@@ -2542,6 +2648,11 @@ export default function AdminSettings() {
                                     simulatedAmount = h * rate;
                                     explanation = `${h} jam penuh x Rp ${rate.toLocaleString('id-ID')}`;
                                 }
+                            }
+
+                            if (isLate && fineAmount > 0) {
+                                simulatedAmount += fineAmount;
+                                explanation += ` + denda Rp ${fineAmount.toLocaleString('id-ID')}`;
                             }
 
                             return (
