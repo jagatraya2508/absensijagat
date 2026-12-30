@@ -49,6 +49,7 @@ import DriverActivityMobile from './pages/DriverActivityMobile';
 import DriverActivityReport from './pages/DriverActivityReport';
 import DriverTracking from './pages/DriverTracking';
 import AdminDriverTracking from './pages/AdminDriverTracking';
+import AdminTrackingReport from './pages/AdminTrackingReport';
 import LicenseSettings from './pages/LicenseSettings';
 import AdminAssets from './pages/AdminAssets';
 import AdminCustomers from './pages/AdminCustomers';
@@ -719,6 +720,17 @@ function AppRoutes() {
                     <ProtectedRoute permission="admin.driver_tracking" trackingFeature>
                         <AppLayout>
                             <AdminDriverTracking />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/tracking-report"
+                element={
+                    <ProtectedRoute permission="admin.driver_tracking" trackingFeature>
+                        <AppLayout>
+                            <AdminTrackingReport />
                         </AppLayout>
                     </ProtectedRoute>
                 }

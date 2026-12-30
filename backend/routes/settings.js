@@ -6,7 +6,19 @@ const fs = require('fs');
 const { pool } = require('../db');
 const { authenticateToken, isAdmin, hasPermission } = require('../middleware/auth');
 const { PAYSLIP_FIELD_KEYS, resolvePayslipLayout } = require('../utils/payslipFields');
+const {
+    getPhotoFolderSummary,
+    listPhotoFolderFiles,
+    resolvePhotoFolder,
+    canOpenNativeFolder,
+    openNativeFolder,
+    deleteImageFile,
+    deleteFolderImages,
+    deleteAllPhotoImages,
+    clearPhotoReferences,
+} = require('../utils/photoFolders');
 const canEditPayslipLayout = hasPermission('admin.payslip_layout');
+const canManageSettings = hasPermission('admin.settings');
 
 // Configure multer for logo uploads
 const storage = multer.diskStorage({
@@ -1029,16 +1041,23 @@ router.put('/visit-tracking', authenticateToken, hasPermission('admin.settings')
     try {
         const enabled = req.body?.enabled === true || req.body?.enabled === 'true';
         const value = enabled ? 'true' : 'false';
+        const mode = req.body?.mode === 'simple' ? 'simple' : 'detail';
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', $1)
              ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
             [value]
         );
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('visit_tracking_mode', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [mode]
+        );
         res.json({
             message: enabled
-                ? 'Fitur tracking kunjungan diaktifkan'
+                ? `Fitur tracking kunjungan diaktifkan dengan mode ${mode === 'simple' ? 'simple' : 'detail'}`
                 : 'Fitur tracking kunjungan disembunyikan',
-            visit_tracking_enabled: value
+            visit_tracking_enabled: value,
+            visit_tracking_mode: mode
         });
     } catch (error) {
         console.error('Update visit tracking error:', error);
@@ -1109,6 +1128,99 @@ router.put('/driver-picker', authenticateToken, hasPermission('admin.settings'),
     } catch (error) {
         console.error('Update driver picker settings error:', error);
         res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.get('/photo-folders', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        res.json(getPhotoFolderSummary());
+    } catch (error) {
+        console.error('Get photo folders error:', error);
+        res.status(500).json({ error: 'Gagal memuat folder foto' });
+    }
+});
+
+router.get('/photo-folders/:folder/files', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        const data = listPhotoFolderFiles(req.params.folder, req.query.page, req.query.page_size);
+        if (!data) return res.status(400).json({ error: 'Folder foto tidak dikenali' });
+        res.json(data);
+    } catch (error) {
+        console.error('List photo folder files error:', error);
+        res.status(500).json({ error: 'Gagal memuat isi folder foto' });
+    }
+});
+
+router.post('/photo-folders/delete-file', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        if (req.body?.confirm !== true) {
+            return res.status(400).json({ error: 'Konfirmasi hapus foto diperlukan' });
+        }
+        const result = deleteImageFile(req.body?.folder, req.body?.filename);
+        if (!result) return res.status(400).json({ error: 'File foto tidak valid' });
+        if (result.deleted === 0) return res.status(404).json({ error: 'File foto tidak ditemukan' });
+        await clearPhotoReferences(pool, result.paths);
+        res.json({ message: 'Foto berhasil dihapus', deleted: result.deleted });
+    } catch (error) {
+        console.error('Delete photo file error:', error);
+        res.status(500).json({ error: 'Gagal menghapus foto' });
+    }
+});
+
+router.post('/photo-folders/delete-folder', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        if (req.body?.confirm !== true) {
+            return res.status(400).json({ error: 'Konfirmasi hapus folder diperlukan' });
+        }
+        const result = deleteFolderImages(req.body?.folder);
+        if (!result) return res.status(400).json({ error: 'Folder foto tidak dikenali' });
+        await clearPhotoReferences(pool, result.paths, result.folder);
+        res.json({
+            message: `${result.deleted} foto di folder berhasil dihapus`,
+            deleted: result.deleted,
+        });
+    } catch (error) {
+        console.error('Delete photo folder error:', error);
+        res.status(500).json({ error: 'Gagal menghapus foto folder' });
+    }
+});
+
+router.post('/photo-folders/delete-all', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        if (req.body?.confirm !== true) {
+            return res.status(400).json({ error: 'Konfirmasi hapus semua foto diperlukan' });
+        }
+        const result = deleteAllPhotoImages();
+        await clearPhotoReferences(pool, result.paths, 'all');
+        res.json({
+            message: `${result.deleted} foto aplikasi berhasil dihapus`,
+            deleted: result.deleted,
+        });
+    } catch (error) {
+        console.error('Delete all photos error:', error);
+        res.status(500).json({ error: 'Gagal menghapus semua foto' });
+    }
+});
+
+router.post('/photo-folders/open', authenticateToken, canManageSettings, async (req, res) => {
+    try {
+        const folder = resolvePhotoFolder(req.body?.folder || 'all');
+        if (!folder) return res.status(400).json({ error: 'Folder foto tidak dikenali' });
+        if (!canOpenNativeFolder()) {
+            return res.status(400).json({
+                error: 'Folder tidak bisa dibuka otomatis di server ini. Salin lokasi folder lalu buka di komputer server.',
+                path: folder.dir,
+            });
+        }
+        await openNativeFolder(folder.dir);
+        res.json({
+            message: `Folder ${folder.label} dibuka`,
+            path: folder.dir,
+            folder: folder.key,
+        });
+    } catch (error) {
+        console.error('Open photo folder error:', error);
+        res.status(500).json({ error: 'Gagal membuka folder foto' });
     }
 });
 

@@ -105,6 +105,10 @@ async function initDatabase() {
           INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', 'true')
           ON CONFLICT (key) DO NOTHING
         `);
+        await pool.query(`
+          INSERT INTO settings (key, value) VALUES ('visit_tracking_mode', 'detail')
+          ON CONFLICT (key) DO NOTHING
+        `);
         await ensureOrgApprovalSchema(pool);
         await ensureNotificationSchema(pool);
         await ensureSystemRoles(pool);

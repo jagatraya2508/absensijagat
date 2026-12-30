@@ -136,6 +136,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
         { path: '/admin/reports', icon: 'BarChart3', label: 'Laporan', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/overtime-report', icon: 'Clock', label: 'Laporan Lembur', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/driver-activity-report', icon: 'Truck', label: 'Laporan Aktivitas Naker', permissionKey: 'admin.driver_activities' },
+        ...(visitTrackingEnabled ? [{ path: '/admin/tracking-report', icon: 'MapPin', label: 'Laporan Tracking Kunjungan', permissionKey: 'admin.driver_tracking' }] : []),
         { path: '/admin/contract-report', icon: 'FileWarning', label: 'Laporan Habis Kontrak', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/loan-report', icon: 'Wallet', label: 'Laporan Pinjaman', permissionKey: 'admin.reports', showIfManager: true },
         { path: '/admin/bpjs-report', icon: 'Shield', label: 'Laporan BPJS', permissionKey: 'admin.reports', showIfManager: true },

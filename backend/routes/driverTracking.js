@@ -7,8 +7,11 @@ const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const canReviewTracking = hasPermission('admin.driver_tracking');
 const { generateCustomerCode } = require('../utils/customerCode');
+const { getVisitTrackingMode } = require('../utils/visitTracking');
 const { todayInAppTz } = require('../utils/appTime');
 const { classifyMotion } = require('../utils/motionMode');
+const PDFDocument = require('pdfkit');
+const ExcelJS = require('exceljs');
 
 // Configure multer for photo uploads
 const storage = multer.diskStorage({
@@ -149,6 +152,9 @@ router.post('/checkin', authenticateToken, isTrackingUser, upload.single('photo'
         if (!latitude || !longitude) {
             return res.status(400).json({ error: 'Koordinat GPS harus tersedia' });
         }
+        if ((await getVisitTrackingMode()) === 'simple' && !req.file) {
+            return res.status(400).json({ error: 'Foto check-in wajib diambil' });
+        }
 
         const allowed = allowedTrackingTypes(req.user, req.userRole);
         const resolvedType = resolveTrackingType(tracking_type, allowed);
@@ -219,6 +225,9 @@ router.put('/:id/checkout', authenticateToken, isTrackingUser, upload.single('ph
 
         if (!latitude || !longitude) {
             return res.status(400).json({ error: 'Koordinat GPS harus tersedia' });
+        }
+        if ((await getVisitTrackingMode()) === 'simple' && !req.file) {
+            return res.status(400).json({ error: 'Foto check-out wajib diambil' });
         }
 
         // Check if record exists and belongs to this driver
@@ -536,6 +545,328 @@ router.get('/live', authenticateToken, hasPermission('admin.driver_tracking'), a
     } catch (error) {
         console.error('Get live tracking error:', error);
         res.status(500).json({ error: 'Gagal memuat peta live' });
+    }
+});
+
+const TRACKING_TYPE_LABELS = {
+    delivery: 'Pengiriman',
+    collection: 'Penagihan',
+    sales: 'Sales',
+    visit: 'Kunjungan',
+};
+
+function trackingDateYmd(value) {
+    if (!value) return '';
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function formatReportDateTime(value) {
+    if (!value) return '-';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '-';
+    return date.toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatCoord(lat, lng) {
+    if (lat == null || lng == null || lat === '' || lng === '') return '-';
+    return `${parseFloat(lat).toFixed(6)}, ${parseFloat(lng).toFixed(6)}`;
+}
+
+function mapsUrl(lat, lng) {
+    if (lat == null || lng == null || lat === '' || lng === '') return '';
+    return `https://www.google.com/maps?q=${lat},${lng}`;
+}
+
+function durationSeconds(checkin, checkout) {
+    if (!checkin || !checkout) return null;
+    const seconds = Math.round((new Date(checkout) - new Date(checkin)) / 1000);
+    return Number.isFinite(seconds) ? Math.max(0, seconds) : null;
+}
+
+function formatDuration(seconds) {
+    if (seconds == null) return '-';
+    if (seconds < 60) return `${seconds} dtk`;
+    const mins = Math.round(seconds / 60);
+    const hours = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return hours > 0 ? `${hours}j ${rem}m` : `${mins}m`;
+}
+
+function money(value) {
+    return Math.round(parseFloat(value) || 0);
+}
+
+async function fetchTrackingReport(query) {
+    const { user_id, start_date, end_date, status, tracking_type, customer } = query;
+    let sql = `
+        SELECT dt.*, u.name as driver_name, u.employee_id,
+               ed.division, ed.department, ed.position
+        FROM driver_tracking dt
+        JOIN users u ON dt.user_id = u.id
+        LEFT JOIN employee_details ed ON ed.user_id = u.id
+        WHERE 1=1
+    `;
+    const params = [];
+    let idx = 1;
+    if (user_id) {
+        sql += ` AND dt.user_id = $${idx++}`;
+        params.push(user_id);
+    }
+    if (start_date) {
+        sql += ` AND dt.tracking_date >= $${idx++}`;
+        params.push(start_date);
+    }
+    if (end_date) {
+        sql += ` AND dt.tracking_date <= $${idx++}`;
+        params.push(end_date);
+    }
+    if (status) {
+        sql += ` AND dt.status = $${idx++}`;
+        params.push(status);
+    }
+    if (tracking_type) {
+        sql += ` AND dt.tracking_type = $${idx++}`;
+        params.push(tracking_type);
+    }
+    if (customer) {
+        sql += ` AND dt.customer_name ILIKE $${idx++}`;
+        params.push(`%${customer}%`);
+    }
+    sql += ' ORDER BY dt.tracking_date ASC, dt.checkin_time ASC, u.name ASC';
+    const result = await pool.query(sql, params);
+    return result.rows.map((row) => {
+        const seconds = durationSeconds(row.checkin_time, row.checkout_time);
+        return {
+            ...row,
+            tracking_date: trackingDateYmd(row.tracking_date),
+            duration_seconds: seconds,
+            duration_minutes: seconds == null ? null : Math.round(seconds / 60),
+            duration_label: formatDuration(seconds),
+            type_label: TRACKING_TYPE_LABELS[row.tracking_type] || row.tracking_type || 'Kunjungan',
+            status_label: row.status === 'completed' ? 'Selesai' : 'Aktif',
+            checkin_coord: formatCoord(row.checkin_latitude, row.checkin_longitude),
+            checkout_coord: formatCoord(row.checkout_latitude, row.checkout_longitude),
+            checkin_maps: mapsUrl(row.checkin_latitude, row.checkin_longitude),
+            checkout_maps: mapsUrl(row.checkout_latitude, row.checkout_longitude),
+        };
+    });
+}
+
+function trackingReportSummary(rows) {
+    const people = new Set();
+    const customers = new Set();
+    let active = 0;
+    let completed = 0;
+    let duration = 0;
+    rows.forEach((row) => {
+        people.add(row.user_id);
+        if (row.customer_name) customers.add(String(row.customer_name).trim().toLowerCase());
+        if (row.status === 'completed') completed += 1;
+        else active += 1;
+        duration += row.duration_seconds || 0;
+    });
+    return {
+        total: rows.length,
+        active,
+        completed,
+        people: people.size,
+        customers: customers.size,
+        duration_seconds: duration,
+        duration_label: formatDuration(duration),
+    };
+}
+
+function trackingReportFilterLabel(query) {
+    const parts = [];
+    if (query.start_date || query.end_date) {
+        parts.push(`Periode ${query.start_date || 'awal'} s/d ${query.end_date || 'akhir'}`);
+    }
+    if (query.tracking_type) parts.push(TRACKING_TYPE_LABELS[query.tracking_type] || query.tracking_type);
+    if (query.status === 'checked_in') parts.push('Aktif');
+    if (query.status === 'completed') parts.push('Selesai');
+    if (query.customer) parts.push(`Customer ${query.customer}`);
+    return parts.join(' · ') || 'Semua data tracking';
+}
+
+router.get('/report', authenticateToken, canReviewTracking, async (req, res) => {
+    try {
+        const records = await fetchTrackingReport(req.query);
+        const people = await pool.query(`
+            SELECT DISTINCT u.id, u.name, u.employee_id
+            FROM users u
+            LEFT JOIN employee_details ed ON ed.user_id = u.id
+            WHERE u.id IN (SELECT DISTINCT user_id FROM driver_tracking)
+               OR COALESCE(ed.use_tracking, false) = true
+            ORDER BY u.name ASC
+        `);
+        res.json({
+            records,
+            summary: trackingReportSummary(records),
+            people: people.rows,
+        });
+    } catch (error) {
+        console.error('Get tracking report error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.get('/export/report/pdf', authenticateToken, canReviewTracking, async (req, res) => {
+    try {
+        const rows = await fetchTrackingReport(req.query);
+        const summary = trackingReportSummary(rows);
+        const doc = new PDFDocument({ margin: 28, size: 'A4', layout: 'landscape' });
+        const filename = `laporan-tracking-kunjungan-${req.query.start_date || 'awal'}-${req.query.end_date || 'akhir'}.pdf`;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+        doc.pipe(res);
+
+        doc.fontSize(15).text('LAPORAN TRACKING KUNJUNGAN', { align: 'center' });
+        doc.fontSize(9).text(trackingReportFilterLabel(req.query), { align: 'center' });
+        doc.fontSize(9).text(
+            `Kunjungan ${summary.total} · Orang ${summary.people} · Customer ${summary.customers} · Aktif ${summary.active} · Selesai ${summary.completed} · Durasi ${summary.duration_label}`,
+            { align: 'center' }
+        );
+        doc.moveDown(0.7);
+
+        const cols = [
+            { label: 'Tanggal', x: 28, w: 58 },
+            { label: 'Nama', x: 86, w: 78 },
+            { label: 'Jenis', x: 164, w: 52 },
+            { label: 'Customer', x: 216, w: 78 },
+            { label: 'Check-in', x: 294, w: 78 },
+            { label: 'Koordinat In', x: 372, w: 78 },
+            { label: 'Check-out', x: 450, w: 78 },
+            { label: 'Koordinat Out', x: 528, w: 78 },
+            { label: 'Durasi', x: 606, w: 40 },
+            { label: 'Status', x: 646, w: 40 },
+            { label: 'Keterangan', x: 686, w: 110 },
+        ];
+        let y = doc.y;
+        doc.font('Helvetica-Bold').fontSize(7);
+        cols.forEach((col) => doc.text(col.label, col.x, y, { width: col.w }));
+        y += 12;
+        doc.moveTo(28, y).lineTo(800, y).stroke();
+        y += 5;
+        doc.font('Helvetica').fontSize(7);
+
+        rows.forEach((row) => {
+            if (y > 540) {
+                doc.addPage();
+                y = 36;
+            }
+            const values = [
+                row.tracking_date || '-',
+                `${row.driver_name || '-'}\n${row.employee_id || ''}`,
+                row.type_label,
+                row.customer_name || '-',
+                formatReportDateTime(row.checkin_time),
+                row.checkin_coord,
+                formatReportDateTime(row.checkout_time),
+                row.checkout_coord,
+                row.duration_label,
+                row.status_label,
+                row.notes || '-',
+            ];
+            let rowHeight = 22;
+            values.forEach((value, index) => {
+                const height = doc.heightOfString(String(value), { width: cols[index].w });
+                rowHeight = Math.max(rowHeight, height + 4);
+            });
+            values.forEach((value, index) => {
+                doc.text(String(value), cols[index].x, y, { width: cols[index].w });
+            });
+            y += rowHeight;
+        });
+
+        if (rows.length === 0) {
+            doc.text('Tidak ada data tracking pada filter ini.', 28, y);
+        }
+        doc.end();
+    } catch (error) {
+        console.error('Export tracking report PDF error:', error);
+        if (!res.headersSent) res.status(500).json({ error: 'Gagal membuat PDF' });
+    }
+});
+
+router.get('/export/report/excel', authenticateToken, canReviewTracking, async (req, res) => {
+    try {
+        const rows = await fetchTrackingReport(req.query);
+        const summary = trackingReportSummary(rows);
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Tracking Kunjungan');
+        sheet.mergeCells('A1:X1');
+        sheet.getCell('A1').value = 'LAPORAN TRACKING KUNJUNGAN';
+        sheet.getCell('A1').font = { bold: true, size: 14 };
+        sheet.getCell('A1').alignment = { horizontal: 'center' };
+        sheet.mergeCells('A2:X2');
+        sheet.getCell('A2').value = trackingReportFilterLabel(req.query);
+        sheet.getCell('A2').alignment = { horizontal: 'center' };
+        sheet.mergeCells('A3:X3');
+        sheet.getCell('A3').value = `Kunjungan ${summary.total} · Orang ${summary.people} · Customer ${summary.customers} · Aktif ${summary.active} · Selesai ${summary.completed} · Durasi ${summary.duration_label}`;
+        sheet.getCell('A3').alignment = { horizontal: 'center' };
+
+        sheet.getRow(5).values = [
+            'No', 'Tanggal', 'ID', 'Nama', 'Divisi', 'Departemen', 'Jabatan', 'Jenis', 'Customer', 'Alamat',
+            'Check-in', 'Koordinat In', 'Link Maps In', 'Check-out', 'Koordinat Out', 'Link Maps Out',
+            'Durasi', 'Status', 'Invoice', 'Tagihan', 'Tertagih', 'Status Tagihan', 'Metode Bayar', 'Keterangan'
+        ];
+        sheet.getRow(5).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        sheet.getRow(5).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+        rows.forEach((row, index) => {
+            sheet.addRow([
+                index + 1,
+                row.tracking_date || '-',
+                row.employee_id || '-',
+                row.driver_name || '-',
+                row.division || '-',
+                row.department || '-',
+                row.position || '-',
+                row.type_label,
+                row.customer_name || '-',
+                row.address || '-',
+                formatReportDateTime(row.checkin_time),
+                row.checkin_coord,
+                row.checkin_maps || '-',
+                formatReportDateTime(row.checkout_time),
+                row.checkout_coord,
+                row.checkout_maps || '-',
+                row.duration_label,
+                row.status_label,
+                row.invoice_number || '-',
+                money(row.amount_billed),
+                money(row.amount_collected),
+                row.collection_status || '-',
+                row.payment_method || '-',
+                row.notes || '-',
+            ]);
+        });
+
+        sheet.columns.forEach((col) => { col.width = 16; });
+        sheet.getColumn(9).width = 24;
+        sheet.getColumn(10).width = 24;
+        sheet.getColumn(13).width = 36;
+        sheet.getColumn(16).width = 36;
+        sheet.getColumn(24).width = 32;
+
+        const filename = `laporan-tracking-kunjungan-${req.query.start_date || 'awal'}-${req.query.end_date || 'akhir'}.xlsx`;
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error('Export tracking report Excel error:', error);
+        if (!res.headersSent) res.status(500).json({ error: 'Gagal membuat Excel' });
     }
 });
 

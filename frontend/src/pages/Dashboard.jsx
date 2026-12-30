@@ -539,6 +539,12 @@ export default function Dashboard() {
                                     <span className="menu-label">Laporan</span>
                                 </Link>
                             )}
+                            {visitTrackingEnabled && hasPermission('admin.driver_tracking') && (
+                                <Link to="/admin/tracking-report" className="menu-item">
+                                    <MenuIcon name="MapPin" className="bg-teal-100 text-teal-600" />
+                                    <span className="menu-label">Laporan Tracking</span>
+                                </Link>
+                            )}
                         </div>
                     </>
                 )}

@@ -703,14 +703,37 @@ export const settingsAPI = {
         method: 'PUT',
         body: JSON.stringify({ enabled }),
     }),
-    updateVisitTracking: (enabled) => request('/settings/visit-tracking', {
+    updateVisitTracking: (enabled, mode = 'detail') => request('/settings/visit-tracking', {
         method: 'PUT',
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, mode }),
     }),
     getDriverActivityCheckin: () => request('/settings/driver-activity-checkin'),
     updateDriverActivityCheckin: (data) => request('/settings/driver-activity-checkin', {
         method: 'PUT',
         body: JSON.stringify(data),
+    }),
+    getPhotoFolders: () => request('/settings/photo-folders'),
+    getPhotoFolderFiles: (folder, params = {}) => {
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
+        return request(`/settings/photo-folders/${folder}/files${query ? `?${query}` : ''}`);
+    },
+    openPhotoFolder: (folder = 'all') => request('/settings/photo-folders/open', {
+        method: 'POST',
+        body: JSON.stringify({ folder }),
+    }),
+    deletePhotoFile: (folder, filename) => request('/settings/photo-folders/delete-file', {
+        method: 'POST',
+        body: JSON.stringify({ folder, filename, confirm: true }),
+    }),
+    deletePhotoFolder: (folder) => request('/settings/photo-folders/delete-folder', {
+        method: 'POST',
+        body: JSON.stringify({ folder, confirm: true }),
+    }),
+    deleteAllPhotos: () => request('/settings/photo-folders/delete-all', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true }),
     }),
 };
 
@@ -1045,7 +1068,8 @@ function downloadDriverActivityFile(path, params, extension) {
         .then((blob) => {
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
-            link.download = `laporan-aktivitas-naker-${params.start_date || 'awal'}-${params.end_date || 'akhir'}.${extension}`;
+            const prefix = path.includes('driver-tracking') ? 'laporan-tracking-kunjungan' : 'laporan-aktivitas-naker';
+            link.download = `${prefix}-${params.start_date || 'awal'}-${params.end_date || 'akhir'}.${extension}`;
             link.click();
         });
 }
@@ -1142,6 +1166,14 @@ export const driverTrackingAPI = {
         return request(`/driver-tracking?${query}`);
     },
     getDrivers: () => request('/driver-tracking/drivers'),
+    getReport: (params = {}) => {
+        const query = new URLSearchParams(
+            Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
+        ).toString();
+        return request(`/driver-tracking/report?${query}`);
+    },
+    exportReportPDF: (params = {}) => downloadDriverActivityFile('/driver-tracking/export/report/pdf', params, 'pdf'),
+    exportReportExcel: (params = {}) => downloadDriverActivityFile('/driver-tracking/export/report/excel', params, 'xlsx'),
     getById: (id) => request(`/driver-tracking/${id}`),
     delete: (id) => request(`/driver-tracking/${id}`, { method: 'DELETE' }),
     pingLive: (data) => request('/driver-tracking/live', {

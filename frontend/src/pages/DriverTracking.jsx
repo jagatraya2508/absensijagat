@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { driverTrackingAPI, customersAPI } from '../utils/api';
 import Camera from '../components/Camera';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
@@ -52,6 +53,8 @@ export default function DriverTracking() {
     
     // Role / task type
     const { user } = useAuth();
+    const { visitTrackingSimple } = useSettings();
+    const isAdminUser = user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin';
     const allowedTypes = getAllowedTrackingTypes(user);
     const pageCopy = getTrackingPageCopy(user);
     const [selectedType, setSelectedType] = useState(() => getDefaultTrackingType(user));
@@ -99,9 +102,10 @@ export default function DriverTracking() {
 
     useEffect(() => {
         fetchToday();
-        // Load all customers on mount
-        customersAPI.search('').then(data => setCustomers(data)).catch(() => {});
-    }, []);
+        if (!visitTrackingSimple) {
+            customersAPI.search('').then(data => setCustomers(data)).catch(() => {});
+        }
+    }, [visitTrackingSimple]);
 
     useEffect(() => {
         const next = getDefaultTrackingType(user);
@@ -276,7 +280,7 @@ export default function DriverTracking() {
 
     // Open camera for check-out
     function openCameraForCheckout(record) {
-        if (record.tracking_type === 'collection' && (!collectionStatus || (!amountCollected && collectionStatus === 'Lunas'))) {
+        if (!visitTrackingSimple && record.tracking_type === 'collection' && (!collectionStatus || (!amountCollected && collectionStatus === 'Lunas'))) {
              // Let user fill in details first
              setCameraMode('checkout');
              setCheckoutTargetId(record.id);
@@ -328,8 +332,9 @@ export default function DriverTracking() {
             setShowCamera(false);
             resetPhoto();
             fetchToday();
-            // Refresh customer list for autocomplete
-            customersAPI.search('').then(data => setCustomers(data)).catch(() => {});
+            if (!visitTrackingSimple) {
+                customersAPI.search('').then(data => setCustomers(data)).catch(() => {});
+            }
             setTimeout(() => setSuccess(''), 3000);
         } catch (e) {
             setError(e.message || 'Gagal check-in');
@@ -354,7 +359,7 @@ export default function DriverTracking() {
             if (notes.trim()) formData.append('notes', notes.trim());
 
             const targetRecord = activeRecords.find(r => r.id === checkoutTargetId);
-            if (targetRecord && targetRecord.tracking_type === 'collection') {
+            if (!visitTrackingSimple && targetRecord && targetRecord.tracking_type === 'collection') {
                 formData.append('amount_collected', parseNumericString(amountCollected));
                 formData.append('payment_method', paymentMethod);
                 formData.append('collection_status', collectionStatus);
@@ -402,6 +407,22 @@ export default function DriverTracking() {
         return hours > 0 ? `${hours}j ${remMins}m` : `${remMins}m`;
     }
 
+    async function handleDelete(id) {
+        if (!isAdminUser) return;
+        if (!window.confirm('Hapus data tracking ini?')) return;
+        setError('');
+        setSuccess('');
+        try {
+            await driverTrackingAPI.delete(id);
+            setSuccess('Data tracking berhasil dihapus');
+            fetchToday();
+            if (activeTab === 'history') fetchHistory();
+            setTimeout(() => setSuccess(''), 3000);
+        } catch (e) {
+            setError(e.message || 'Gagal menghapus data tracking');
+        }
+    }
+
     function openMapForRecords(records) {
         const validRecords = records.filter(r => r.checkin_latitude);
         if (validRecords.length === 0) return;
@@ -409,12 +430,37 @@ export default function DriverTracking() {
         setMapModal({ open: true, records: validRecords, center });
     }
 
+    function formatCoord(lat, lng) {
+        if (lat == null || lng == null || lat === '' || lng === '') return '-';
+        return `${parseFloat(lat).toFixed(6)}, ${parseFloat(lng).toFixed(6)}`;
+    }
+
+    function openGoogleMaps(lat, lng) {
+        window.open(`https://www.google.com/maps?q=${lat},${lng}`, '_blank');
+    }
+
+    function CoordLink({ lat, lng }) {
+        if (lat == null || lng == null || lat === '' || lng === '') return null;
+        return (
+            <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', marginTop: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <span><Icon name="MapPin" size={16} inline /> {formatCoord(lat, lng)}</span>
+                <button
+                    type="button"
+                    onClick={() => openGoogleMaps(lat, lng)}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary-400)', textDecoration: 'underline', cursor: 'pointer', fontSize: '0.8rem' }}
+                >
+                    Buka Maps
+                </button>
+            </div>
+        );
+    }
+
     const activeRecords = todayRecords.filter(r => r.status === 'checked_in');
     const completedRecords = todayRecords.filter(r => r.status === 'completed');
 
     // Display checkout form if doing collection checkout
     const checkoutTarget = checkoutTargetId ? activeRecords.find(r => r.id === checkoutTargetId) : null;
-    if (cameraMode === 'checkout' && checkoutTarget && checkoutTarget.tracking_type === 'collection' && !showCamera) {
+    if (!visitTrackingSimple && cameraMode === 'checkout' && checkoutTarget && checkoutTarget.tracking_type === 'collection' && !showCamera) {
         return (
             <div>
                  <div className="page-header">
@@ -561,6 +607,7 @@ export default function DriverTracking() {
             )}
 
             {/* GPS Status */}
+            {!visitTrackingSimple && (
             <div className="card mb-4" style={{ padding: '1rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                     <span style={{ fontSize: '1.3rem' }}>{gpsLocation ? 'Circle' : gpsError ? 'Circle' : 'Circle'}</span>
@@ -587,6 +634,7 @@ export default function DriverTracking() {
                     </button>
                 </div>
             </div>
+            )}
 
             {/* Tabs */}
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
@@ -608,6 +656,30 @@ export default function DriverTracking() {
                             <h2 className="card-title"><Icon name="Download" size={16} inline /> Check-in Customer</h2>
                         </div>
                         <div style={{ padding: '1.25rem' }}>
+                            {visitTrackingSimple ? (
+                                <>
+                                    <div className="form-group">
+                                        <label className="form-label">Nama Customer *</label>
+                                        <input type="text" className="form-input"
+                                            placeholder="Ketik nama customer..."
+                                            value={customerName}
+                                            onChange={e => setCustomerName(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label">Keterangan Lainnya</label>
+                                        <textarea className="form-input" rows={3} placeholder="Tulis keterangan kunjungan..."
+                                            value={notes} onChange={e => setNotes(e.target.value)} />
+                                    </div>
+                                    {gpsLocation && <CoordLink lat={gpsLocation.latitude} lng={gpsLocation.longitude} />}
+                                    {gpsError && <div style={{ fontSize: '0.8rem', color: 'var(--danger-400)', marginBottom: '0.75rem' }}>{gpsError}</div>}
+                                    <button className="btn btn-success btn-block" onClick={openCameraForCheckin}
+                                        disabled={!customerName.trim() || !gpsLocation || gpsLoading}>
+                                        <Icon name="Camera" size={16} inline /> Ambil Foto & Check-in
+                                    </button>
+                                </>
+                            ) : (
+                            <>
                             {allowedTypes.length > 1 && (
                                 <div className="form-group" style={{ marginBottom: '1rem' }}>
                                     <label className="form-label">Jenis Tugas *</label>
@@ -803,6 +875,8 @@ export default function DriverTracking() {
                                 disabled={!customerName.trim() || !gpsLocation || gpsLoading}>
                                 <Icon name="Camera" size={16} inline /> Ambil Foto & Check-in
                             </button>
+                            </>
+                            )}
                         </div>
                     </div>
 
@@ -839,9 +913,7 @@ export default function DriverTracking() {
                                                 <div style={{ fontSize: '0.8rem', color: 'var(--gray-400)', marginTop: '0.5rem' }}>
                                                     <Icon name="Download" size={16} inline /> Check-in: <strong>{formatTime(rec.checkin_time)}</strong>
                                                 </div>
-                                                <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)', marginTop: '0.2rem' }}>
-                                                    <Icon name="MapPin" size={16} inline /> {parseFloat(rec.checkin_latitude).toFixed(6)}, {parseFloat(rec.checkin_longitude).toFixed(6)}
-                                                </div>
+                                                <CoordLink lat={rec.checkin_latitude} lng={rec.checkin_longitude} />
                                             </div>
                                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
                                                 <span className="badge badge-success" style={{ animation: 'pulse 2s infinite' }}><Icon name="Circle" size={16} inline /> Aktif</span>
@@ -859,12 +931,18 @@ export default function DriverTracking() {
                                         <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                                             <button className="btn btn-danger" onClick={() => openCameraForCheckout(rec)}
                                                 disabled={submitting} style={{ flex: 1 }}>
-                                                {getTrackingTypeMeta(rec.tracking_type).checkoutLabel}
+                                                {visitTrackingSimple ? 'Foto & Check-out' : getTrackingTypeMeta(rec.tracking_type).checkoutLabel}
                                             </button>
                                             <button className="btn btn-outline" onClick={() => openMapForRecords([rec])}
                                                 style={{ padding: '0.5rem 0.75rem' }} title="Lihat di peta">
                                                 <Icon name="Map" size={16} inline />
                                             </button>
+                                            {isAdminUser && (
+                                                <button className="btn btn-outline" onClick={() => handleDelete(rec.id)}
+                                                    style={{ padding: '0.5rem 0.75rem', color: 'var(--danger-400)' }} title="Hapus">
+                                                    <Icon name="Trash2" size={16} inline />
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 ))}
@@ -930,14 +1008,22 @@ export default function DriverTracking() {
                                                 <span className="badge badge-primary">{calcDuration(rec.checkin_time, rec.checkout_time)}</span>
                                                 <button className="btn btn-outline" onClick={() => openMapForRecords([rec])}
                                                     style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}><Icon name="Map" size={16} inline /></button>
+                                                {isAdminUser && (
+                                                    <button className="btn btn-outline" onClick={() => handleDelete(rec.id)}
+                                                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem', color: 'var(--danger-400)' }} title="Hapus">
+                                                        <Icon name="Trash2" size={16} inline />
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                         <div style={{ display: 'flex', gap: '1.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
                                             <div style={{ fontSize: '0.8rem', color: 'var(--gray-400)' }}>
                                                 <Icon name="Download" size={16} inline /> In: <strong style={{ color: 'var(--success-400)' }}>{formatTime(rec.checkin_time)}</strong>
+                                                <CoordLink lat={rec.checkin_latitude} lng={rec.checkin_longitude} />
                                             </div>
                                             <div style={{ fontSize: '0.8rem', color: 'var(--gray-400)' }}>
                                                 <Icon name="Upload" size={16} inline /> Out: <strong style={{ color: 'var(--danger-400)' }}>{formatTime(rec.checkout_time)}</strong>
+                                                <CoordLink lat={rec.checkout_latitude} lng={rec.checkout_longitude} />
                                             </div>
                                         </div>
                                         {rec.notes && <div style={{ fontSize: '0.82rem', color: 'var(--gray-400)', marginTop: '0.4rem', fontStyle: 'italic' }}><Icon name="MessageSquare" size={16} inline /> {rec.notes}</div>}
@@ -1007,12 +1093,16 @@ export default function DriverTracking() {
                                                     <div style={{ fontWeight: 600 }}>{rec.customer_name}</div>
                                                     {rec.address && <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)' }}>{rec.address}</div>}
                                                 </td>
-                                                <td><span style={{ color: 'var(--success-400)' }}>{formatTime(rec.checkin_time)}</span></td>
+                                                <td>
+                                                    <span style={{ color: 'var(--success-400)' }}>{formatTime(rec.checkin_time)}</span>
+                                                    <CoordLink lat={rec.checkin_latitude} lng={rec.checkin_longitude} />
+                                                </td>
                                                 <td>
                                                     {rec.checkout_time
                                                         ? <span style={{ color: 'var(--danger-400)' }}>{formatTime(rec.checkout_time)}</span>
                                                         : <span className="badge badge-warning">Belum</span>
                                                     }
+                                                    <CoordLink lat={rec.checkout_latitude} lng={rec.checkout_longitude} />
                                                 </td>
                                                 <td>{calcDuration(rec.checkin_time, rec.checkout_time)}</td>
                                                 <td>
@@ -1032,8 +1122,16 @@ export default function DriverTracking() {
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <button className="btn btn-outline" onClick={() => openMapForRecords([rec])}
-                                                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}><Icon name="Map" size={16} inline /></button>
+                                                    <div style={{ display: 'flex', gap: '0.3rem' }}>
+                                                        <button className="btn btn-outline" onClick={() => openMapForRecords([rec])}
+                                                            style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}><Icon name="Map" size={16} inline /></button>
+                                                        {isAdminUser && (
+                                                            <button className="btn btn-outline" onClick={() => handleDelete(rec.id)}
+                                                                style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem', color: 'var(--danger-400)' }} title="Hapus">
+                                                                <Icon name="Trash2" size={16} inline />
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))}

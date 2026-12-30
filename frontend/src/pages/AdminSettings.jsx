@@ -4,6 +4,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/Icon';
 import PayslipFieldSettings from '../components/PayslipFieldSettings';
+import PhotoFolderSettings from '../components/PhotoFolderSettings';
 import { parsePayslipFields } from '../utils/payslipFields';
 import { FACE_MATCH_MAX, FACE_MATCH_MIN, normalizeFaceMatchPercent } from '../utils/faceMatch';
 import { settingsAPI } from '../utils/api';
@@ -179,7 +180,7 @@ const TABS = [
     { id: 'attendance', label: 'Aturan Absensi', icon: 'MapPin', count: 2, desc: 'Validasi pulang & kemiripan wajah' },
     { id: 'payroll', label: 'Gaji & Lembur', icon: 'Banknote', count: 4, desc: 'Potongan telat, satuan lembur, lembur libur & slip gaji' },
     { id: 'leave', label: 'Cuti & Izin', icon: 'Palmtree', count: 1, desc: 'Kuota, satuan, approval & cuti besar' },
-    { id: 'system', label: 'Sistem & Backup', icon: 'Save', count: 2, desc: 'SMTP email & backup database' },
+    { id: 'system', label: 'Sistem & Backup', icon: 'Save', count: 3, desc: 'SMTP email, folder foto & backup database' },
 ];
 
 const TAB_ALIASES = {
@@ -246,7 +247,7 @@ export default function AdminSettings() {
 
     const { logout, hasPermission } = useAuth();
     const canEditPayslipLayout = hasPermission('admin.payslip_layout');
-    const { settings, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME, driverVehicleEnabled, updateDriverVehicleFeatures, visitTrackingEnabled, updateVisitTracking } = useSettings();
+    const { settings, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME, driverVehicleEnabled, updateDriverVehicleFeatures, visitTrackingEnabled, visitTrackingMode, updateVisitTracking } = useSettings();
 
     // Company Name state
     const [editCompanyName, setEditCompanyName] = useState(companyName || 'Absensi');
@@ -407,6 +408,7 @@ export default function AdminSettings() {
     };
 
     const [trackingFeatureEnabled, setTrackingFeatureEnabled] = useState(visitTrackingEnabled);
+    const [trackingMode, setTrackingMode] = useState(visitTrackingMode);
     const [trackingFeatureLoading, setTrackingFeatureLoading] = useState(false);
     const [trackingFeatureMessage, setTrackingFeatureMessage] = useState({ type: '', text: '' });
 
@@ -414,11 +416,15 @@ export default function AdminSettings() {
         setTrackingFeatureEnabled(visitTrackingEnabled);
     }, [visitTrackingEnabled]);
 
+    useEffect(() => {
+        setTrackingMode(visitTrackingMode);
+    }, [visitTrackingMode]);
+
     const handleTrackingFeatureSave = async () => {
         setTrackingFeatureLoading(true);
         setTrackingFeatureMessage({ type: '', text: '' });
         try {
-            const res = await updateVisitTracking(trackingFeatureEnabled);
+            const res = await updateVisitTracking(trackingFeatureEnabled, trackingMode);
             setTrackingFeatureMessage({ type: 'success', text: res.message || 'Pengaturan tracking kunjungan berhasil disimpan.' });
         } catch (error) {
             setTrackingFeatureMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan tracking kunjungan' });
@@ -1136,6 +1142,40 @@ export default function AdminSettings() {
                                 </span>
                             </span>
                         </label>
+                        {trackingFeatureEnabled && (
+                            <div style={{ display: 'grid', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: `1.5px solid ${trackingMode === 'simple' ? 'var(--primary-500)' : 'var(--gray-200)'}`, borderRadius: 10, cursor: 'pointer', background: trackingMode === 'simple' ? 'rgba(59, 130, 246, 0.06)' : 'white' }}>
+                                    <input
+                                        type="radio"
+                                        name="visit-tracking-mode"
+                                        checked={trackingMode === 'simple'}
+                                        onChange={() => setTrackingMode('simple')}
+                                        style={{ marginTop: 3, accentColor: 'var(--primary-500)' }}
+                                    />
+                                    <span>
+                                        <strong style={{ display: 'block', fontSize: '0.92rem', color: 'var(--gray-800)' }}>Simple</strong>
+                                        <span style={{ display: 'block', marginTop: 4, fontSize: '0.8rem', color: 'var(--gray-600)', lineHeight: 1.45 }}>
+                                            Supir, sales, collector, dan petugas lain cukup foto check-in, isi nama customer serta keterangan lainnya, lalu foto check-out.
+                                        </span>
+                                    </span>
+                                </label>
+                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: `1.5px solid ${trackingMode === 'detail' ? 'var(--primary-500)' : 'var(--gray-200)'}`, borderRadius: 10, cursor: 'pointer', background: trackingMode === 'detail' ? 'rgba(59, 130, 246, 0.06)' : 'white' }}>
+                                    <input
+                                        type="radio"
+                                        name="visit-tracking-mode"
+                                        checked={trackingMode === 'detail'}
+                                        onChange={() => setTrackingMode('detail')}
+                                        style={{ marginTop: 3, accentColor: 'var(--primary-500)' }}
+                                    />
+                                    <span>
+                                        <strong style={{ display: 'block', fontSize: '0.92rem', color: 'var(--gray-800)' }}>Detail</strong>
+                                        <span style={{ display: 'block', marginTop: 4, fontSize: '0.8rem', color: 'var(--gray-600)', lineHeight: 1.45 }}>
+                                            Form lengkap seperti sekarang: pilih customer, alamat, jenis tugas, invoice, tagihan, peta, dan rincian penagihan.
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                        )}
                         <button
                             type="button"
                             className="btn btn-primary"
@@ -4190,6 +4230,8 @@ export default function AdminSettings() {
                         </form>
                     </div>
                 </div>
+
+                        <PhotoFolderSettings />
 
                         {/* ============ BACKUP & RESTORE SECTION ============ */}
                 <div className="card" style={{ overflow: 'visible' }}>

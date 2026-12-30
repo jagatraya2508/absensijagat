@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 
 const SETTING_KEY = 'visit_tracking_enabled';
+const MODE_KEY = 'visit_tracking_mode';
 
 async function isVisitTrackingEnabled() {
     const result = await pool.query(
@@ -8,6 +9,14 @@ async function isVisitTrackingEnabled() {
         [SETTING_KEY]
     );
     return result.rows[0]?.value !== 'false';
+}
+
+async function getVisitTrackingMode() {
+    const result = await pool.query(
+        'SELECT value FROM settings WHERE key = $1',
+        [MODE_KEY]
+    );
+    return result.rows[0]?.value === 'simple' ? 'simple' : 'detail';
 }
 
 async function requireVisitTracking(req, res, next) {
@@ -22,6 +31,8 @@ async function requireVisitTracking(req, res, next) {
 
 module.exports = {
     SETTING_KEY,
+    MODE_KEY,
     isVisitTrackingEnabled,
+    getVisitTrackingMode,
     requireVisitTracking,
 };

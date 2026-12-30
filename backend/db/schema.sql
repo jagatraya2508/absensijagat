@@ -825,6 +825,7 @@ INSERT INTO settings (key, value) VALUES ('holiday_overtime_request_mode', 'requ
 INSERT INTO settings (key, value) VALUES ('driver_activity_admin_skip_checkin', 'false') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('driver_vehicle_features_enabled', 'true') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', 'true') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('visit_tracking_mode', 'detail') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('late_fine_enabled', 'false') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('late_fine_amount', '0') ON CONFLICT DO NOTHING;
 

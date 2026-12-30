@@ -214,11 +214,12 @@ export function SettingsProvider({ children }) {
         return data;
     };
 
-    const updateVisitTracking = async (enabled) => {
-        const data = await settingsAPI.updateVisitTracking(enabled);
+    const updateVisitTracking = async (enabled, mode = 'detail') => {
+        const data = await settingsAPI.updateVisitTracking(enabled, mode);
         setSettings(prev => ({
             ...prev,
-            visit_tracking_enabled: data.visit_tracking_enabled
+            visit_tracking_enabled: data.visit_tracking_enabled,
+            visit_tracking_mode: data.visit_tracking_mode
         }));
         return data;
     };
@@ -271,6 +272,8 @@ export function SettingsProvider({ children }) {
             driverVehicleEnabled: settings.driver_vehicle_features_enabled !== 'false',
             updateDriverVehicleFeatures,
             visitTrackingEnabled: settings.visit_tracking_enabled !== 'false',
+            visitTrackingSimple: settings.visit_tracking_mode === 'simple',
+            visitTrackingMode: settings.visit_tracking_mode === 'simple' ? 'simple' : 'detail',
             updateVisitTracking,
             themeColors, updateTheme, previewTheme, resetPreview,
             companyName, updateCompanyName,
