@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { tuangAPI } from '../utils/api';
+import { formatMoneyInput, moneyNumber, parseMoneyInput } from '../utils/money';
 import Icon from '../components/Icon';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -95,7 +96,7 @@ export default function AdminTuang() {
         try {
             const entries = employees.map((emp) => ({
                 user_id: emp.id,
-                amount: parseFloat(amounts[emp.id]) || 0,
+                amount: moneyNumber(amounts[emp.id]),
                 notes: notes[emp.id] || '',
             }));
             await tuangAPI.bulkSave({ date, entries });
@@ -117,11 +118,11 @@ export default function AdminTuang() {
         );
     }, [employees, nameQuery]);
     const dailyTotal = useMemo(
-        () => employees.reduce((s, emp) => s + (parseFloat(amounts[emp.id]) || 0), 0),
+        () => employees.reduce((s, emp) => s + moneyNumber(amounts[emp.id]), 0),
         [employees, amounts]
     );
     const filledCount = useMemo(
-        () => employees.filter((emp) => (parseFloat(amounts[emp.id]) || 0) > 0).length,
+        () => employees.filter((emp) => moneyNumber(amounts[emp.id]) > 0).length,
         [employees, amounts]
     );
     const summaryTotal = useMemo(
@@ -156,7 +157,7 @@ export default function AdminTuang() {
                 name: emp.name,
                 employee_id: emp.employee_id,
                 department: emp.department || '-',
-                amount: parseFloat(amounts[emp.id]) || 0,
+                amount: moneyNumber(amounts[emp.id]),
                 notes: notes[emp.id] || '',
             }));
         }
@@ -445,13 +446,12 @@ export default function AdminTuang() {
                                             <td data-label="Departemen">{emp.department || '-'}</td>
                                             <td data-label="Nilai Tuang">
                                                 <input
-                                                    type="number"
-                                                    min="0"
-                                                    step="1000"
+                                                    type="text"
+                                                    inputMode="decimal"
                                                     className="form-input"
                                                     placeholder="0"
-                                                    value={amounts[emp.id] ?? ''}
-                                                    onChange={(e) => setAmounts((prev) => ({ ...prev, [emp.id]: e.target.value }))}
+                                                    value={formatMoneyInput(amounts[emp.id] ?? '')}
+                                                    onChange={(e) => setAmounts((prev) => ({ ...prev, [emp.id]: parseMoneyInput(e.target.value) }))}
                                                 />
                                             </td>
                                             <td data-label="Catatan" className="tuang-note-cell">

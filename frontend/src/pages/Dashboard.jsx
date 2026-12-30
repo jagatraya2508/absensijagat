@@ -87,7 +87,7 @@ function MenuIcon({ name, className }) {
 
 export default function Dashboard() {
     const { user, hasPermission, logout } = useAuth();
-    const { settings } = useSettings();
+    const { settings, driverVehicleEnabled, visitTrackingEnabled } = useSettings();
     const navigate = useNavigate();
     const [todayStatus, setTodayStatus] = useState(null);
     const [history, setHistory] = useState([]);
@@ -358,7 +358,7 @@ export default function Dashboard() {
                             <span className="menu-label">Mode Kiosk</span>
                         </Link>
                     )}
-                    {hasPermission('admin.driver_activities') && (
+                    {driverVehicleEnabled && hasPermission('admin.driver_activities') && (
                         <Link to="/driver-activity" className="menu-item">
                             <MenuIcon name="Truck" className="bg-orange-100 text-orange-600" />
                             <span className="menu-label">Catat Driver</span>
@@ -373,7 +373,7 @@ export default function Dashboard() {
                         <span className="menu-label">Kalender</span>
                     </Link>
                     {/* Tracking - sesuai tugas yang diaktifkan */}
-                    {(user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') && (
+                    {visitTrackingEnabled && (user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') && (
                         <Link to="/driver-tracking" className="menu-item">
                             <MenuIcon name="MapPin" className="bg-teal-100 text-teal-600" />
                             <span className="menu-label">Tracking</span>
@@ -434,18 +434,18 @@ export default function Dashboard() {
                             <span className="dashboard-section-line" />
                         </div>
                         <div className="menu-grid">
-                            {(hasPermission('admin.driver_activities') || hasPermission('admin.driver_tracking')) && (
+                            {((driverVehicleEnabled && hasPermission('admin.driver_activities')) || (visitTrackingEnabled && hasPermission('admin.driver_tracking'))) && (
                                 <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--gray-600)', fontSize: '0.85rem' }}>
-                                    <Icon name="Car" size={16} /> Supir & Kendaraan
+                                    <Icon name="Car" size={16} /> {driverVehicleEnabled ? 'Supir & Kendaraan' : 'Tracking Kunjungan'}
                                 </div>
                             )}
-                            {hasPermission('admin.driver_activities') && (
+                            {driverVehicleEnabled && hasPermission('admin.driver_activities') && (
                                 <Link to="/admin/driver-activities" className="menu-item">
                                     <MenuIcon name="Truck" className="bg-orange-100 text-orange-600" />
                                     <span className="menu-label">Aktivitas Driver</span>
                                 </Link>
                             )}
-                            {hasPermission('admin.driver_tracking') && (
+                            {visitTrackingEnabled && hasPermission('admin.driver_tracking') && (
                                 <Link to="/admin/driver-tracking" className="menu-item">
                                     <MenuIcon name="MapPin" className="bg-teal-100 text-teal-600" />
                                     <span className="menu-label">Tracking Kunjungan</span>
@@ -544,7 +544,7 @@ export default function Dashboard() {
                 )}
 
                 {/* ===== MENU ADMIN - MASTER DATA ===== */}
-                {(hasPermission('admin.locations') || hasPermission('admin.departments') || hasPermission('admin.positions') || hasPermission('admin.employment_statuses') || hasPermission('admin.divisions') || hasPermission('admin.vehicle_types') || hasPermission('admin.driver_salary_rates') || hasPermission('admin.employees') || hasPermission('admin.organization') || hasPermission('admin.face_registration') || hasPermission('admin.work_schedule') || hasPermission('admin.customers')) && (
+                {(hasPermission('admin.locations') || hasPermission('admin.departments') || hasPermission('admin.positions') || hasPermission('admin.employment_statuses') || hasPermission('admin.divisions') || hasPermission('admin.vehicle_types') || hasPermission('admin.driver_salary_rates') || hasPermission('admin.employees') || hasPermission('admin.organization') || hasPermission('admin.face_registration') || hasPermission('admin.work_schedule') || (visitTrackingEnabled && hasPermission('admin.customers'))) && (
                     <>
                         <div className="dashboard-section-header">
                             <span className="dashboard-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -595,13 +595,13 @@ export default function Dashboard() {
                                     <span className="menu-label">Divisi</span>
                                 </Link>
                             )}
-                            {hasPermission('admin.vehicle_types') && (
+                            {driverVehicleEnabled && hasPermission('admin.vehicle_types') && (
                                 <Link to="/admin/vehicle-types" className="menu-item">
                                     <MenuIcon name="Truck" className="bg-cyan-100 text-cyan-600" />
                                     <span className="menu-label">Kendaraan</span>
                                 </Link>
                             )}
-                            {hasPermission('admin.driver_salary_rates') && (
+                            {driverVehicleEnabled && hasPermission('admin.driver_salary_rates') && (
                                 <Link to="/admin/driver-salary-rates" className="menu-item">
                                     <MenuIcon name="Banknote" className="bg-emerald-100 text-emerald-600" />
                                     <span className="menu-label">Gaji Supir & Kenek</span>
@@ -619,7 +619,7 @@ export default function Dashboard() {
                                     <span className="menu-label">Jadwal Kerja</span>
                                 </Link>
                             )}
-                            {hasPermission('admin.customers') && (
+                            {visitTrackingEnabled && hasPermission('admin.customers') && (
                                 <Link to="/admin/customers" className="menu-item">
                                     <MenuIcon name="Store" className="bg-rose-100 text-rose-600" />
                                     <span className="menu-label">Customer</span>

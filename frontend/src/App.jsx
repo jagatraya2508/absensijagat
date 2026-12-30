@@ -58,11 +58,12 @@ import AdminDailyWorkReport from './pages/AdminDailyWorkReport';
 import AdminOrganization from './pages/AdminOrganization';
 import LeaveApprovals from './pages/LeaveApprovals';
 
-function ProtectedRoute({ children, adminOnly = false, managerOrAdmin = false, permission = null, anyPermission = null, allowSupervisor = false }) {
+function ProtectedRoute({ children, adminOnly = false, managerOrAdmin = false, permission = null, anyPermission = null, allowSupervisor = false, driverFeature = false, trackingFeature = false }) {
     const { user, loading, hasPermission, restrictedHomePath } = useAuth();
+    const { loading: settingsLoading, driverVehicleEnabled, visitTrackingEnabled } = useSettings();
     const location = useLocation();
 
-    if (loading) {
+    if (loading || ((driverFeature || trackingFeature) && settingsLoading)) {
         return (
             <div className="loading-overlay">
                 <div className="loading-spinner" />
@@ -97,15 +98,24 @@ function ProtectedRoute({ children, adminOnly = false, managerOrAdmin = false, p
         return <Navigate to="/" replace />;
     }
 
+    if (driverFeature && !driverVehicleEnabled) {
+        return <Navigate to="/" replace />;
+    }
+
+    if (trackingFeature && !visitTrackingEnabled) {
+        return <Navigate to="/" replace />;
+    }
+
     return children;
 }
 
 function AppLayout({ children }) {
     const { user } = useAuth();
+    const { visitTrackingEnabled } = useSettings();
     const navigate = useNavigate();
     const location = useLocation();
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    useLiveLocationShare(user);
+    useLiveLocationShare(visitTrackingEnabled ? user : null);
 
     useEffect(() => {
         setSidebarOpen(false);
@@ -638,7 +648,7 @@ function AppRoutes() {
             <Route
                 path="/admin/driver-salary-rates"
                 element={
-                    <ProtectedRoute permission="admin.driver_salary_rates">
+                    <ProtectedRoute permission="admin.driver_salary_rates" driverFeature>
                         <AppLayout>
                             <AdminDriverSalaryRates />
                         </AppLayout>
@@ -649,7 +659,7 @@ function AppRoutes() {
             <Route
                 path="/admin/vehicle-types"
                 element={
-                    <ProtectedRoute permission="admin.vehicle_types">
+                    <ProtectedRoute permission="admin.vehicle_types" driverFeature>
                         <AppLayout>
                             <AdminVehicleTypes />
                         </AppLayout>
@@ -662,7 +672,7 @@ function AppRoutes() {
             <Route
                 path="/driver-activity"
                 element={
-                    <ProtectedRoute permission="admin.driver_activities">
+                    <ProtectedRoute permission="admin.driver_activities" driverFeature>
                         <AppLayout>
                             <DriverActivityMobile />
                         </AppLayout>
@@ -673,7 +683,7 @@ function AppRoutes() {
             <Route
                 path="/admin/driver-activities"
                 element={
-                    <ProtectedRoute permission="admin.driver_activities">
+                    <ProtectedRoute permission="admin.driver_activities" driverFeature>
                         <AppLayout>
                             <AdminDriverActivities />
                         </AppLayout>
@@ -695,7 +705,7 @@ function AppRoutes() {
             <Route
                 path="/driver-tracking"
                 element={
-                    <ProtectedRoute>
+                    <ProtectedRoute trackingFeature>
                         <AppLayout>
                             <DriverTracking />
                         </AppLayout>
@@ -706,7 +716,7 @@ function AppRoutes() {
             <Route
                 path="/admin/driver-tracking"
                 element={
-                    <ProtectedRoute permission="admin.driver_tracking">
+                    <ProtectedRoute permission="admin.driver_tracking" trackingFeature>
                         <AppLayout>
                             <AdminDriverTracking />
                         </AppLayout>
@@ -728,7 +738,7 @@ function AppRoutes() {
             <Route
                 path="/admin/customers"
                 element={
-                    <ProtectedRoute permission="admin.customers">
+                    <ProtectedRoute permission="admin.customers" trackingFeature>
                         <AppLayout>
                             <AdminCustomers />
                         </AppLayout>

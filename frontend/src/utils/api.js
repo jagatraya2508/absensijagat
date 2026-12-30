@@ -699,6 +699,14 @@ export const settingsAPI = {
         method: 'PUT',
         body: JSON.stringify(data),
     }),
+    updateDriverVehicleFeatures: (enabled) => request('/settings/driver-vehicle-features', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+    }),
+    updateVisitTracking: (enabled) => request('/settings/visit-tracking', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+    }),
     getDriverActivityCheckin: () => request('/settings/driver-activity-checkin'),
     updateDriverActivityCheckin: (data) => request('/settings/driver-activity-checkin', {
         method: 'PUT',

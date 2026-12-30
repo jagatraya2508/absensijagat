@@ -2,6 +2,7 @@ import Icon from '../components/Icon';
 import { useState, useEffect } from 'react';
 import { loansAPI } from '../utils/api';
 import { todayYmd } from '../utils/appTime';
+import { formatMoneyInput, moneyNumber, parseMoneyInput } from '../utils/money';
 
 export default function AdminLoans() {
     const [loans, setLoans] = useState([]);
@@ -60,7 +61,7 @@ export default function AdminLoans() {
     function buildSchedule(amount, total) {
         const count = parseInt(total, 10) || 0;
         if (count < 1) return [];
-        const loan = Math.round(parseFloat(amount) || 0);
+        const loan = Math.round(moneyNumber(amount));
         const base = Math.floor(loan / count);
         const remainder = loan - base * count;
         return Array.from({ length: count }, (_, index) => ({
@@ -72,8 +73,8 @@ export default function AdminLoans() {
     async function handleSubmit(e) {
         e.preventDefault();
         setError('');
-        const loanAmount = Math.round(parseFloat(formData.amount) || 0);
-        const scheduleTotal = schedule.reduce((sum, row) => sum + (parseFloat(row.amount) || 0), 0);
+        const loanAmount = Math.round(moneyNumber(formData.amount));
+        const scheduleTotal = schedule.reduce((sum, row) => sum + moneyNumber(row.amount), 0);
         if (!schedule.length) {
             setError('Isi jumlah cicilan supaya tabel cicilan muncul');
             return;
@@ -349,7 +350,7 @@ export default function AdminLoans() {
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Jumlah Pinjaman (Rp) *</label>
-                                    <input className="form-input" type="number" value={formData.amount} onChange={e => onAmountChange(e.target.value)} required placeholder="1000000" />
+                                    <input className="form-input" type="text" inputMode="decimal" value={formatMoneyInput(formData.amount)} onChange={e => onAmountChange(parseMoneyInput(e.target.value))} required placeholder="1.000.000" />
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Periode cicilan *</label>
@@ -391,10 +392,10 @@ export default function AdminLoans() {
                                                             <td>
                                                                 <input
                                                                     className="form-input"
-                                                                    type="number"
-                                                                    min="0"
-                                                                    value={row.amount}
-                                                                    onChange={(e) => onScheduleAmountChange(index, e.target.value)}
+                                                                    type="text"
+                                                                    inputMode="decimal"
+                                                                    value={formatMoneyInput(row.amount)}
+                                                                    onChange={(e) => onScheduleAmountChange(index, parseMoneyInput(e.target.value))}
                                                                 />
                                                             </td>
                                                         </tr>
@@ -403,7 +404,7 @@ export default function AdminLoans() {
                                             </table>
                                         </div>
                                         <p className="payslip-field-note">
-                                            Total tabel {formatCurrency(schedule.reduce((sum, row) => sum + (parseFloat(row.amount) || 0), 0))}.
+                                            Total tabel {formatCurrency(schedule.reduce((sum, row) => sum + moneyNumber(row.amount), 0))}.
                                             Sesuaikan nominal tiap {installmentNoun}, terutama cicilan terakhir, sampai sama dengan jumlah pinjaman.
                                         </p>
                                     </div>
@@ -445,7 +446,7 @@ export default function AdminLoans() {
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Nilai yang dibayar (Rp) *</label>
-                                    <input className="form-input" type="number" min="1" value={paymentForm.amount} onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })} required />
+                                    <input className="form-input" type="text" inputMode="decimal" value={formatMoneyInput(paymentForm.amount)} onChange={e => setPaymentForm({ ...paymentForm, amount: parseMoneyInput(e.target.value) })} required />
                                     <p className="payslip-field-note">Nominal boleh diubah. Cicilan terakhir atau permintaan karyawan bisa berbeda dari cicilan rutin.</p>
                                 </div>
                                 <div className="form-group">

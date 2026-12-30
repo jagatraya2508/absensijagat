@@ -5,6 +5,19 @@ const multer = require('multer');
 const ExcelJS = require('exceljs');
 const { pool } = require('../db');
 const auth = require('../middleware/auth');
+const { isDriverVehicleEnabled } = require('../utils/driverFeatures');
+const { isVisitTrackingEnabled } = require('../utils/visitTracking');
+
+const DRIVER_PERMISSION_KEYS = new Set([
+    'admin.vehicle_types',
+    'admin.driver_salary_rates',
+    'admin.driver_activities',
+    'admin.driver_activity_skip_checkin',
+]);
+const TRACKING_PERMISSION_KEYS = new Set([
+    'admin.driver_tracking',
+    'admin.customers',
+]);
 
 router.use(auth.verifyToken, auth.isAdmin);
 
@@ -202,8 +215,19 @@ router.get('/', async (req, res) => {
     }
 });
 
-router.get('/permissions', (req, res) => {
-    res.json(AVAILABLE_PERMISSIONS);
+router.get('/permissions', async (req, res) => {
+    try {
+        const driverOn = await isDriverVehicleEnabled();
+        const trackingOn = await isVisitTrackingEnabled();
+        res.json(AVAILABLE_PERMISSIONS.filter((item) => {
+            if (!driverOn && DRIVER_PERMISSION_KEYS.has(item.key)) return false;
+            if (!trackingOn && TRACKING_PERMISSION_KEYS.has(item.key)) return false;
+            return true;
+        }));
+    } catch (error) {
+        console.error('Error fetching permissions:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan pada server' });
+    }
 });
 
 router.get('/template', async (req, res) => {

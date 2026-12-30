@@ -21,6 +21,7 @@ export const PAYSLIP_GROUPS = [
             { key: 'meal_allowance', label: 'Tunjangan makan' },
             { key: 'appreciation_allowance', label: 'Tunjangan apresiasi' },
             { key: 'overtime', label: 'Lembur' },
+            { key: 'overtime_meal', label: 'Uang makan lembur' },
             { key: 'driver_subuh', label: 'Uang jalan subuh' },
             { key: 'driver_rit', label: 'Uang mel/RIT' },
             { key: 'driver_overnight', label: 'Uang menginap' },
@@ -64,6 +65,7 @@ export const PAYSLIP_GROUPS = [
 ];
 
 const POSITIVE_ONLY = new Set([
+    'overtime_meal',
     'driver_subuh',
     'driver_rit',
     'driver_overnight',

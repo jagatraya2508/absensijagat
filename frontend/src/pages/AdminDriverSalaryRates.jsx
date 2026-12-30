@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { divisionsAPI, driverSalaryRatesAPI, vehicleTypesAPI } from '../utils/api';
+import { formatMoneyInput, moneyNumber, parseMoneyInput } from '../utils/money';
 import Icon from '../components/Icon';
 
 const SALARY_TYPES = [
@@ -91,7 +92,7 @@ export default function AdminDriverSalaryRates() {
         try {
             const payload = {
                 ...formData,
-                standard_salary: parseFloat(formData.standard_salary) || 0
+                standard_salary: moneyNumber(formData.standard_salary)
             };
             if (formData.id) {
                 await driverSalaryRatesAPI.update(formData.id, payload);
@@ -286,12 +287,11 @@ export default function AdminDriverSalaryRates() {
                                     <label className="form-label">Standar Gaji / {salaryTypeMeta(formData.salary_type).label}</label>
                                     <input
                                         className="form-input"
-                                        type="number"
-                                        min="0"
-                                        step="1"
-                                        value={formData.standard_salary}
-                                        onChange={(e) => setFormData({ ...formData, standard_salary: e.target.value })}
-                                        placeholder="Contoh: 120000"
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={formatMoneyInput(formData.standard_salary)}
+                                        onChange={(e) => setFormData({ ...formData, standard_salary: parseMoneyInput(e.target.value) })}
+                                        placeholder="Contoh: 120.000"
                                         required
                                     />
                                 </div>

@@ -2,6 +2,7 @@ import Icon from '../components/Icon';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { QRCodeSVG } from 'qrcode.react';
+import { formatMoneyInput, parseMoneyInput } from '../utils/money';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const API_URL = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace('/api', '') : 'http://localhost:5000';
@@ -482,7 +483,7 @@ export default function AdminAssets() {
                                 </div>
                                 <div className="form-group" style={{ marginBottom: 0 }}>
                                     <label className="form-label" style={{ color: 'var(--gray-800)' }}>Harga (Rp)</label>
-                                    <input type="number" className="form-input" value={assetForm.price} onChange={e => setAssetForm(f => ({ ...f, price: e.target.value }))} style={{ background: 'white', color: 'var(--gray-900)', border: '1px solid var(--gray-300)' }} />
+                                    <input type="text" inputMode="decimal" className="form-input" value={formatMoneyInput(assetForm.price)} onChange={e => setAssetForm(f => ({ ...f, price: parseMoneyInput(e.target.value) }))} style={{ background: 'white', color: 'var(--gray-900)', border: '1px solid var(--gray-300)' }} />
                                 </div>
                             </div>
 

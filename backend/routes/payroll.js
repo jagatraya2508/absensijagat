@@ -5,9 +5,10 @@ const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, hasPermission } = require('../middleware/auth');
 const { buildSlipSections, resolvePayslipLayout } = require('../utils/payslipFields');
-const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours, formatOvertimeDuration, getAttendanceWindow } = require('../utils/overtimeCalc');
+const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours, formatOvertimeDuration, getAttendanceWindow, normalizeDateOnly } = require('../utils/overtimeCalc');
 const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
-const { sumAutoOvertime } = require('../utils/autoOvertime');
+const { sumAutoOvertime, listAutoOvertimeDays } = require('../utils/autoOvertime');
+const { isDriverVehicleEnabled } = require('../utils/driverFeatures');
 const canManagePayroll = hasPermission('admin.payroll');
 
 async function weeksWorkedInMonth(client, userId, year, month) {
@@ -163,7 +164,8 @@ async function getPayslipLogoFile() {
 
 async function payslipSectionsFor(slip) {
     const layout = await resolvePayslipLayout(pool, slip.user_id, slip.department);
-    return buildSlipSections(slip, layout.vis);
+    const driverFeatures = await isDriverVehicleEnabled();
+    return buildSlipSections(slip, layout.vis, { driverFeatures });
 }
 
 // PPh 21 progressive tax calculation (annual)
@@ -295,6 +297,53 @@ async function sumEmployeeOvertime(client, userId, rangeStart, rangeEnd, hourlyR
         hours: roundHours(hours, calcUnit),
         amount
     };
+}
+
+function inclusiveEndBefore(rangeEnd) {
+    const date = new Date(`${normalizeDateOnly(rangeEnd)}T12:00:00`);
+    date.setDate(date.getDate() - 1);
+    return normalizeDateOnly(date);
+}
+
+async function countOvertimeMealDays(client, userId, rangeStart, rangeEnd) {
+    const dates = new Set();
+    const records = await client.query(`
+        SELECT DISTINCT date
+        FROM overtime_records
+        WHERE user_id = $1
+          AND status = 'approved'
+          AND date >= $2::date
+          AND date < $3::date
+          AND COALESCE(description, '') NOT LIKE 'Lembur otomatis%'
+          AND COALESCE(hours, 0) > 0
+    `, [userId, rangeStart, rangeEnd]);
+    records.rows.forEach((row) => dates.add(String(row.date).slice(0, 10)));
+
+    const requests = await client.query(`
+        SELECT DISTINCT otr.date
+        FROM overtime_requests otr
+        JOIN overtime_request_employees ore ON ore.overtime_request_id = otr.id
+        WHERE ore.user_id = $1
+          AND otr.status IN ('approved', 'completed')
+          AND otr.date >= $2::date
+          AND otr.date < $3::date
+    `, [userId, rangeStart, rangeEnd]);
+    requests.rows.forEach((row) => dates.add(String(row.date).slice(0, 10)));
+
+    const endInclusive = inclusiveEndBefore(rangeEnd);
+    if (endInclusive && endInclusive >= normalizeDateOnly(rangeStart)) {
+        const autoDays = await listAutoOvertimeDays({
+            db: client,
+            userIds: [userId],
+            start: normalizeDateOnly(rangeStart),
+            end: endInclusive
+        });
+        autoDays.forEach((day) => {
+            if ((parseFloat(day.hours) || 0) > 0 && day.date) dates.add(String(day.date).slice(0, 10));
+        });
+    }
+
+    return dates.size;
 }
 
 // Get all payroll runs
@@ -430,6 +479,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                    COALESCE(ed.meal_allowance_period, 'monthly') as meal_allowance_period,
                    COALESCE(ed.appreciation_allowance_period, 'monthly') as appreciation_allowance_period,
                    COALESCE(ed.overtime_rate, 50000) as overtime_rate,
+                   COALESCE(ed.overtime_meal_allowance, 20000) as overtime_meal_allowance,
                    COALESCE(ed.tax_status, 'TK/0') as tax_status,
                    COALESCE(ed.is_driver, false) as is_driver,
                    ed.driver_role, ed.division, ed.department, ed.position, ed.vehicle_type_id as default_vehicle_type_id,
@@ -531,10 +581,11 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             else if (r.key === 'late_fine_enabled') lateConfig.fineEnabled = r.value === 'true';
             else if (r.key === 'late_fine_amount') lateConfig.fineAmount = parseFloat(r.value) || 0;
         });
+        const driverFeaturesOn = await isDriverVehicleEnabled();
         for (const emp of payrollEmployees) {
             const salaryType = emp.salary_type || 'monthly';
             let baseSalaryRate = parseFloat(emp.basic_salary) || 0;
-            if (emp.use_salary_list) {
+            if (emp.use_salary_list && driverFeaturesOn) {
                 const { findStandardSalary } = require('../utils/driverSalaryRate');
                 const listed = await findStandardSalary(client, {
                     crewRole: emp.driver_role === 'kenek' ? 'kenek' : 'supir',
@@ -564,7 +615,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             let workingDays = 0;
             let basicSalary = 0;
             if (salaryType === 'daily') {
-                if (emp.is_driver) {
+                if (emp.is_driver && driverFeaturesOn) {
                     // Ambil seluruh tanggal kerja (baik dari absensi check-in maupun aktivitas driver)
                     const driverDays = await client.query(`
                         SELECT 
@@ -673,6 +724,9 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             const overtime = await sumEmployeeOvertime(client, emp.id, rangeStart, rangeEnd, parseFloat(emp.overtime_rate) || 50000);
             const overtimeHours = overtime.hours;
             const overtimeAmount = overtime.amount;
+            const overtimeMealDays = await countOvertimeMealDays(client, emp.id, rangeStart, rangeEnd);
+            const overtimeMealRate = parseFloat(emp.overtime_meal_allowance) || 0;
+            const overtimeMealAmount = overtimeMealRate * overtimeMealDays;
 
             // Calculate driver allowances
             let driverSubuhDays = 0, driverSubuhAmount = 0;
@@ -683,7 +737,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             let tuangAmount = 0;
             let tuangDays = 0;
 
-            if (emp.is_driver) {
+            if (emp.is_driver && driverFeaturesOn) {
                 const driverResult = await client.query(`
                     SELECT 
                         COALESCE(COUNT(DISTINCT activity_date) FILTER (WHERE is_subuh), 0) as total_subuh,
@@ -754,7 +808,7 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
             const bpjsJkm = emp.bpjs_jkm_enrolled ? bpjsBase * getRate(emp.bpjs_jkm_rate, 'BPJS_JKM', 'company_rate', 0.003) : 0;
 
             // Gross income (including driver allowances)
-            const grossIncome = basicSalary + transportAllowance + mealAllowance + appreciationAllowance + overtimeAmount + driverTotalAllowance + tuangAmount;
+            const grossIncome = basicSalary + transportAllowance + mealAllowance + appreciationAllowance + overtimeAmount + overtimeMealAmount + driverTotalAllowance + tuangAmount;
 
             // Calculate PPh 21 (monthly) - only if enabled for this employee
             let monthlyPPh = 0;
@@ -935,8 +989,9 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                     driver_overnight_days, driver_overnight_amount, driver_total_allowance,
                     driver_extra_rit_dekat, driver_extra_rit_jauh, driver_ritase_dekat_amount, driver_ritase_jauh_amount,
                     tuang_amount, tuang_days, appreciation_allowance,
-                    late_minutes, late_deduction
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38)
+                    late_minutes, late_deduction,
+                    overtime_meal_days, overtime_meal_amount
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
             `, [
                 payrollRunId, emp.id, basicSalary, transportAllowance, mealAllowance,
                 overtimeHours, overtimeAmount,
@@ -948,7 +1003,8 @@ router.post('/generate', authenticateToken, canManagePayroll, async (req, res) =
                 driverOvernightDays, driverOvernightAmount, driverTotalAllowance,
                 driverExtraRit, 0, driverRitaseAmount, 0,
                 tuangAmount, tuangDays, appreciationAllowance,
-                totalEmpLateMinutes, totalEmpLateDeduction
+                totalEmpLateMinutes, totalEmpLateDeduction,
+                overtimeMealDays, overtimeMealAmount
             ]);
         }
 
@@ -1240,7 +1296,7 @@ router.get('/:id/export/pdf', authenticateToken, canManagePayroll, async (req, r
         itemsResult.rows.forEach((item, idx) => {
             if (y > 530) { doc.addPage(); y = 30; }
             const bpjs = parseFloat(item.bpjs_kes_employee) + parseFloat(item.bpjs_jht_employee) + parseFloat(item.bpjs_jp_employee);
-            const tunj = parseFloat(item.transport_allowance) + parseFloat(item.meal_allowance) + parseFloat(item.appreciation_allowance || 0);
+            const tunj = parseFloat(item.transport_allowance) + parseFloat(item.meal_allowance) + parseFloat(item.appreciation_allowance || 0) + parseFloat(item.overtime_meal_amount || 0);
 
             doc.text(String(idx + 1), cols[0].x, y, { width: cols[0].w });
             doc.text(item.user_name, cols[1].x, y, { width: cols[1].w });
@@ -1327,7 +1383,7 @@ router.get('/:id/export/excel', authenticateToken, canManagePayroll, async (req,
         ws.getCell('A2').alignment = { horizontal: 'center' };
 
         // Header
-        const headers = ['No', 'ID', 'Nama', 'Departemen', 'Nama Bank', 'No. Rekening', 'Gaji Pokok', 'T. Transport', 'T. Makan', 'T. Apresiasi', 'Jam Lembur', 'Nilai Lembur', 'Tuang', 'Gross', 'BPJS (Karyawan)', 'PPh 21', 'Pot. Telat', 'Pot. Pinjaman', 'Gaji Bersih'];
+        const headers = ['No', 'ID', 'Nama', 'Departemen', 'Nama Bank', 'No. Rekening', 'Gaji Pokok', 'T. Transport', 'T. Makan', 'T. Apresiasi', 'Jam Lembur', 'Nilai Lembur', 'Uang Makan Lembur', 'Tuang', 'Gross', 'BPJS (Karyawan)', 'PPh 21', 'Pot. Telat', 'Pot. Pinjaman', 'Gaji Bersih'];
         ws.getRow(4).values = headers;
         ws.getRow(4).font = { bold: true, color: { argb: 'FFFFFFFF' } };
         ws.getRow(4).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
@@ -1350,6 +1406,7 @@ router.get('/:id/export/excel', authenticateToken, canManagePayroll, async (req,
                 parseFloat(item.appreciation_allowance || 0),
                 parseFloat(item.overtime_hours),
                 parseFloat(item.overtime_amount),
+                parseFloat(item.overtime_meal_amount || 0),
                 parseFloat(item.tuang_amount || 0),
                 parseFloat(item.gross_income),
                 bpjsEmp,
@@ -1361,12 +1418,12 @@ router.get('/:id/export/excel', authenticateToken, canManagePayroll, async (req,
         });
 
         // Total row
-        const totalRow = ws.addRow(['', '', 'TOTAL', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', totalNet]);
+        const totalRow = ws.addRow(['', '', 'TOTAL', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', totalNet]);
         totalRow.font = { bold: true };
-        totalRow.getCell(19).numFmt = '#,##0';
+        totalRow.getCell(20).numFmt = '#,##0';
 
         // Format currency columns
-        for (let col = 7; col <= 19; col++) {
+        for (let col = 7; col <= 20; col++) {
             if (col === 11) {
                 // Jam Lembur
                 ws.getColumn(col).numFmt = '0';

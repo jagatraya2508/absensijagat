@@ -6,7 +6,7 @@ import Icon from './Icon';
 
 export default function Sidebar({ isOpen = false, onNavigate }) {
     const { user, logout, hasPermission, isKioskOnly, isDriverActivityOnly, isSuperAdmin, updateHiddenMenus } = useAuth();
-    const { settings, companyName } = useSettings();
+    const { settings, companyName, driverVehicleEnabled, visitTrackingEnabled } = useSettings();
     const navigate = useNavigate();
     const location = useLocation();
     const [openMenus, setOpenMenus] = useState(() => {
@@ -57,15 +57,17 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
     const menuItemsTop = kioskOnly
         ? [{ path: '/kiosk', icon: 'Monitor', label: 'Mode Kiosk' }]
         : driverOnly
-        ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }]
+        ? (driverVehicleEnabled
+            ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }]
+            : [{ path: '/change-password', icon: 'User', label: 'Profil Saya' }])
         : [
         { path: '/', icon: 'LayoutDashboard', label: 'Dashboard' },
         { path: '/attendance', icon: 'Camera', label: 'Absensi' },
         ...(hasPermission('admin.kiosk') ? [{ path: '/kiosk', icon: 'Monitor', label: 'Mode Kiosk' }] : []),
-        ...(hasPermission('admin.driver_activities') ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }] : []),
+        ...(driverVehicleEnabled && hasPermission('admin.driver_activities') ? [{ path: '/driver-activity', icon: 'Truck', label: 'Catat Aktivitas Driver & Kenek' }] : []),
         { path: '/history', icon: 'History', label: 'Riwayat' },
         { path: '/schedule', icon: 'CalendarClock', label: 'Jadwal & Shift' },
-        ...((user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') ? [{ path: '/driver-tracking', icon: 'MapPin', label: 'Tracking' }] : []),
+        ...(visitTrackingEnabled && (user?.use_tracking || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'superadmin') ? [{ path: '/driver-tracking', icon: 'MapPin', label: 'Tracking' }] : []),
     ];
 
     const menuItemsBottom = restrictedOnly ? [] : [
@@ -94,16 +96,18 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
         { path: '/admin/positions', icon: 'Award', label: 'Master Jabatan', permissionKey: 'admin.positions' },
         { path: '/admin/employment-statuses', icon: 'Briefcase', label: 'Master Status Karyawan', permissionKey: 'admin.employment_statuses' },
         { path: '/admin/divisions', icon: 'Folder', label: 'Master Divisi', permissionKey: 'admin.divisions' },
-        { path: '/admin/vehicle-types', icon: 'Truck', label: 'Master Kendaraan', permissionKey: 'admin.vehicle_types' },
-        { path: '/admin/driver-salary-rates', icon: 'Banknote', label: 'Gaji Supir & Kenek', permissionKey: 'admin.driver_salary_rates' },
+        ...(driverVehicleEnabled ? [
+            { path: '/admin/vehicle-types', icon: 'Truck', label: 'Master Kendaraan', permissionKey: 'admin.vehicle_types' },
+            { path: '/admin/driver-salary-rates', icon: 'Banknote', label: 'Gaji Supir & Kenek', permissionKey: 'admin.driver_salary_rates' },
+        ] : []),
         { path: '/admin/organization', icon: 'Network', label: 'Struktur Organisasi', permissionKey: 'admin.organization', extraKeys: ['admin.employees'] },
         { path: '/admin/work-schedule', icon: 'CalendarClock', label: 'Jadwal Kerja', permissionKey: 'admin.work_schedule' },
-        { path: '/admin/customers', icon: 'Store', label: 'Master Customer', permissionKey: 'admin.customers' },
+        ...(visitTrackingEnabled ? [{ path: '/admin/customers', icon: 'Store', label: 'Master Customer', permissionKey: 'admin.customers' }] : []),
     ].filter(item => hasPermission(item.permissionKey) || (item.extraKeys || []).some(k => hasPermission(k)));
 
     const supirKendaraanItems = [
-        { path: '/admin/driver-activities', icon: 'Truck', label: 'Aktivitas Driver', permissionKey: 'admin.driver_activities' },
-        { path: '/admin/driver-tracking', icon: 'MapPin', label: 'Tracking Kunjungan', permissionKey: 'admin.driver_tracking' },
+        ...(driverVehicleEnabled ? [{ path: '/admin/driver-activities', icon: 'Truck', label: 'Aktivitas Driver', permissionKey: 'admin.driver_activities' }] : []),
+        ...(visitTrackingEnabled ? [{ path: '/admin/driver-tracking', icon: 'MapPin', label: 'Tracking Kunjungan', permissionKey: 'admin.driver_tracking' }] : []),
     ].filter(item => hasPermission(item.permissionKey));
 
     const persetujuanItems = [
@@ -485,7 +489,7 @@ export default function Sidebar({ isOpen = false, onNavigate }) {
                                     >
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
                                             <span className="sidebar-link-icon"><Icon name="Car" size={18} /></span>
-                                            Supir & Kendaraan
+                                            {driverVehicleEnabled ? 'Supir & Kendaraan' : 'Tracking Kunjungan'}
                                         </div>
                                         <span style={{
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { positionsAPI } from '../utils/api';
+import { formatMoneyInput, moneyNumber } from '../utils/money';
 import Icon from '../components/Icon';
 
 export default function AdminPositions() {
@@ -581,14 +582,13 @@ export default function AdminPositions() {
                                                                 Tarif {formData.late_deduction_mode === 'per_minute' ? 'per Menit (Rp)' : 'per Jam (Rp)'}
                                                             </label>
                                                             <input
-                                                                type="number"
-                                                                min="0"
-                                                                step="100"
+                                                                type="text"
+                                                                inputMode="decimal"
                                                                 className="form-input"
                                                                 style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem' }}
-                                                                value={formData.late_deduction_mode === 'per_minute' ? formData.late_deduction_rate_per_minute : formData.late_deduction_rate_per_hour}
+                                                                value={formatMoneyInput(formData.late_deduction_mode === 'per_minute' ? formData.late_deduction_rate_per_minute : formData.late_deduction_rate_per_hour)}
                                                                 onChange={e => {
-                                                                    const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                                                    const val = Math.max(0, moneyNumber(e.target.value));
                                                                     if (formData.late_deduction_mode === 'per_minute') {
                                                                         setFormData({ ...formData, late_deduction_rate_per_minute: val });
                                                                     } else {
@@ -651,13 +651,12 @@ export default function AdminPositions() {
                                                         <div className="form-group" style={{ marginBottom: 0 }}>
                                                             <label className="form-label" style={{ fontSize: '0.78rem' }}>Nominal Denda per 1 Kali Terlambat (Rp)</label>
                                                             <input
-                                                                type="number"
-                                                                min="0"
-                                                                step="1000"
+                                                                type="text"
+                                                                inputMode="decimal"
                                                                 className="form-input"
                                                                 style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem' }}
-                                                                value={formData.late_fine_amount}
-                                                                onChange={e => setFormData({ ...formData, late_fine_amount: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                                                value={formatMoneyInput(formData.late_fine_amount)}
+                                                                onChange={e => setFormData({ ...formData, late_fine_amount: Math.max(0, moneyNumber(e.target.value)) })}
                                                             />
                                                         </div>
                                                     )}

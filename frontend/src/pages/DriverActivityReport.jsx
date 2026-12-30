@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { driverActivitiesAPI } from '../utils/api';
+import { useSettings } from '../context/SettingsContext';
 import { todayYmd } from '../utils/appTime';
 import Icon from '../components/Icon';
 import ListPagination, { slicePage } from '../components/ListPagination';
@@ -54,14 +55,27 @@ const REPORT_SORT_COLUMNS = [
     { key: 'division', label: 'Peran' },
     { key: 'vehicle', label: 'Kendaraan' },
     { key: 'daily_amount', label: 'Upah', align: 'right' },
-    { key: 'subuh_amount', label: 'Jalan Subuh', align: 'right' },
-    { key: 'rit_count', label: 'RIT', align: 'center' },
-    { key: 'ritase_amount', label: 'Ritase', align: 'right' },
-    { key: 'overnight_amount', label: 'Menginap', align: 'right' },
+    { key: 'subuh_amount', label: 'Jalan Subuh', align: 'right', driverTrip: true },
+    { key: 'rit_count', label: 'RIT', align: 'center', driverTrip: true },
+    { key: 'ritase_amount', label: 'Ritase', align: 'right', driverTrip: true },
+    { key: 'overnight_amount', label: 'Menginap', align: 'right', driverTrip: true },
     { key: 'overtime_amount', label: 'Lembur', align: 'right' },
+    { key: 'overtime_meal_amount', label: 'Makan Lembur', align: 'right' },
     { key: 'amount', label: 'Nominal', align: 'right' },
     { key: 'notes', label: 'Keterangan' }
 ];
+
+function tripAllowanceAmount(row) {
+    return (parseFloat(row?.subuh_amount) || 0)
+        + (parseFloat(row?.rit_amount) || 0)
+        + (parseFloat(row?.ritase_amount) || 0)
+        + (parseFloat(row?.overnight_amount) || 0);
+}
+
+function visibleReportAmount(row, showDriverTrip) {
+    const amount = parseFloat(row?.amount) || 0;
+    return showDriverTrip ? amount : amount - tripAllowanceAmount(row);
+}
 
 function reportSortValue(row, key) {
     if (key === 'activity_date') return dateOnly(row.activity_date);
@@ -74,6 +88,7 @@ function reportSortValue(row, key) {
     if (key === 'ritase_amount') return parseFloat(row.ritase_amount) || 0;
     if (key === 'overnight_amount') return parseFloat(row.overnight_amount) || 0;
     if (key === 'overtime_amount') return parseFloat(row.overtime_amount) || 0;
+    if (key === 'overtime_meal_amount') return parseFloat(row.overtime_meal_amount) || 0;
     if (key === 'amount') return parseFloat(row.amount) || 0;
     if (key === 'notes') return String(activityNote(row) || '').toLowerCase();
     return dateOnly(row.activity_date);
@@ -117,6 +132,9 @@ function formatCurrency(value) {
 }
 
 export default function DriverActivityReport() {
+    const { driverVehicleEnabled } = useSettings();
+    const showDriverTrip = driverVehicleEnabled;
+    const reportColumns = REPORT_SORT_COLUMNS.filter((column) => showDriverTrip || !column.driverTrip);
     const [startDate, setStartDate] = useState(monthStartYmd());
     const [endDate, setEndDate] = useState(todayYmd());
     const [divisions, setDivisions] = useState([]);
@@ -205,9 +223,10 @@ export default function DriverActivityReport() {
             overnight_amount: acc.overnight_amount + (parseFloat(row.overnight_amount) || 0),
             daily_amount: acc.daily_amount + (parseFloat(row.daily_amount) || 0),
             overtime_amount: acc.overtime_amount + (parseFloat(row.overtime_amount) || 0),
-            amount: acc.amount + (parseFloat(row.amount) || 0)
-        }), { records: 0, people: new Set(), rit: 0, subuh: 0, overnight: 0, subuh_amount: 0, ritase_amount: 0, overnight_amount: 0, daily_amount: 0, overtime_amount: 0, amount: 0 });
-    }, [rows]);
+            overtime_meal_amount: acc.overtime_meal_amount + (parseFloat(row.overtime_meal_amount) || 0),
+            amount: acc.amount + visibleReportAmount(row, showDriverTrip)
+        }), { records: 0, people: new Set(), rit: 0, subuh: 0, overnight: 0, subuh_amount: 0, ritase_amount: 0, overnight_amount: 0, daily_amount: 0, overtime_amount: 0, overtime_meal_amount: 0, amount: 0 });
+    }, [rows, showDriverTrip]);
 
     const sortedRows = useMemo(() => sortReportRows(rows, sortConfig), [rows, sortConfig]);
     const paged = slicePage(sortedRows, page);
@@ -275,6 +294,11 @@ export default function DriverActivityReport() {
     function handlePrint() {
         const win = window.open('', '_blank');
         if (!win) return;
+        const tripCells = (row) => showDriverTrip ? `
+                <td>${escapeHtml(formatCurrency(row.subuh_amount))}</td>
+                <td>${escapeHtml(row.rit_count || 0)}</td>
+                <td>${escapeHtml(formatCurrency(row.ritase_amount))}</td>
+                <td>${escapeHtml(formatCurrency(row.overnight_amount))}</td>` : '';
         const body = sortedRows.map((row) => `
             <tr>
                 <td>${escapeHtml(formatDateID(row.activity_date))}</td>
@@ -282,12 +306,10 @@ export default function DriverActivityReport() {
                 <td>${escapeHtml(divisionLabel(row))}</td>
                 <td>${escapeHtml(row.vehicle_type_name || row.driver_default_vehicle_name || '-')}</td>
                 <td>${escapeHtml(formatCurrency(row.daily_amount))}</td>
-                <td>${escapeHtml(formatCurrency(row.subuh_amount))}</td>
-                <td>${escapeHtml(row.rit_count || 0)}</td>
-                <td>${escapeHtml(formatCurrency(row.ritase_amount))}</td>
-                <td>${escapeHtml(formatCurrency(row.overnight_amount))}</td>
+                ${tripCells(row)}
                 <td>${escapeHtml(formatCurrency(row.overtime_amount))}</td>
-                <td>${escapeHtml(formatCurrency(row.amount))}</td>
+                <td>${escapeHtml(formatCurrency(row.overtime_meal_amount))}</td>
+                <td>${escapeHtml(formatCurrency(visibleReportAmount(row, showDriverTrip)))}</td>
                 <td>${escapeHtml(activityNote(row) || '-')}</td>
             </tr>
         `).join('');
@@ -302,25 +324,27 @@ export default function DriverActivityReport() {
             </style></head><body>
             <h1>LAPORAN AKTIVITAS NAKER</h1>
             <p>Periode ${escapeHtml(formatDateID(startDate))} s/d ${escapeHtml(formatDateID(endDate))} · ${escapeHtml(roleFilterLabel)}${selectedDriver ? ` · ${escapeHtml(selectedDriver.name)}` : ''}</p>
-            <p>Catatan ${summary.records} · Orang ${summary.people.size} · RIT ${summary.rit} · Subuh ${summary.subuh} · Menginap ${summary.overnight} · Upah ${escapeHtml(formatCurrency(summary.daily_amount))} · Lembur ${escapeHtml(formatCurrency(summary.overtime_amount))} · Total ${escapeHtml(formatCurrency(summary.amount))}</p>
+            <p>Catatan ${summary.records} · Orang ${summary.people.size}${showDriverTrip ? ` · RIT ${summary.rit} · Subuh ${summary.subuh} · Menginap ${summary.overnight}` : ''} · Upah ${escapeHtml(formatCurrency(summary.daily_amount))} · Lembur ${escapeHtml(formatCurrency(summary.overtime_amount))} · Makan Lembur ${escapeHtml(formatCurrency(summary.overtime_meal_amount))} · Total ${escapeHtml(formatCurrency(summary.amount))}</p>
             <table>
                 <thead>
                     <tr>
                         <th>Tanggal</th><th>Nama</th><th>Peran</th><th>Kendaraan</th>
-                        <th>Upah</th><th>Jalan Subuh</th><th>RIT</th><th>Ritase</th>
-                        <th>Menginap</th><th>Lembur</th><th>Nominal</th><th>Keterangan</th>
+                        <th>Upah</th>${showDriverTrip ? '<th>Jalan Subuh</th><th>RIT</th><th>Ritase</th><th>Menginap</th>' : ''}
+                        <th>Lembur</th><th>Makan Lembur</th><th>Nominal</th><th>Keterangan</th>
                     </tr>
                 </thead>
-                <tbody>${body || '<tr><td colspan="12">Tidak ada data</td></tr>'}</tbody>
+                <tbody>${body || `<tr><td colspan="${showDriverTrip ? 13 : 9}">Tidak ada data</td></tr>`}</tbody>
                 <tfoot>
                     <tr>
                         <td colspan="4"><strong>TOTAL</strong></td>
                         <td><strong>${escapeHtml(formatCurrency(summary.daily_amount))}</strong></td>
+                        ${showDriverTrip ? `
                         <td><strong>${escapeHtml(formatCurrency(summary.subuh_amount))}</strong></td>
                         <td><strong>${escapeHtml(summary.rit)}</strong></td>
                         <td><strong>${escapeHtml(formatCurrency(summary.ritase_amount))}</strong></td>
-                        <td><strong>${escapeHtml(formatCurrency(summary.overnight_amount))}</strong></td>
+                        <td><strong>${escapeHtml(formatCurrency(summary.overnight_amount))}</strong></td>` : ''}
                         <td><strong>${escapeHtml(formatCurrency(summary.overtime_amount))}</strong></td>
+                        <td><strong>${escapeHtml(formatCurrency(summary.overtime_meal_amount))}</strong></td>
                         <td><strong>${escapeHtml(formatCurrency(summary.amount))}</strong></td>
                         <td></td>
                     </tr>
@@ -336,7 +360,9 @@ export default function DriverActivityReport() {
         <div>
             <div className="page-header">
                 <h1 className="page-title"><Icon name="Truck" size={16} inline /> Laporan Aktivitas Naker</h1>
-                <p className="page-subtitle">Rekap upah, lembur, RIT, jalan subuh, dan menginap berdasarkan tanggal, nama, dan divisi</p>
+                <p className="page-subtitle">{showDriverTrip
+                    ? 'Rekap upah, lembur, uang makan lembur, RIT, jalan subuh, dan menginap berdasarkan tanggal, nama, dan divisi'
+                    : 'Rekap upah, lembur, dan uang makan lembur berdasarkan tanggal, nama, dan divisi'}</p>
             </div>
 
             <div className="card report-filter-card mb-4">
@@ -393,6 +419,7 @@ export default function DriverActivityReport() {
                         <p>{summary.people.size}</p>
                     </div>
                 </div>
+                {showDriverTrip && (
                 <div className="card status-card">
                     <div className="status-card-icon warning"><Icon name="RefreshCw" size={16} inline /></div>
                     <div className="status-card-content">
@@ -400,6 +427,8 @@ export default function DriverActivityReport() {
                         <p>{summary.rit}</p>
                     </div>
                 </div>
+                )}
+                {showDriverTrip && (
                 <div className="card status-card">
                     <div className="status-card-icon info"><Icon name="Moon" size={16} inline /></div>
                     <div className="status-card-content">
@@ -407,6 +436,8 @@ export default function DriverActivityReport() {
                         <p>{summary.subuh}</p>
                     </div>
                 </div>
+                )}
+                {showDriverTrip && (
                 <div className="card status-card">
                     <div className="status-card-icon success"><Icon name="Building2" size={16} inline /></div>
                     <div className="status-card-content">
@@ -414,6 +445,7 @@ export default function DriverActivityReport() {
                         <p>{summary.overnight}</p>
                     </div>
                 </div>
+                )}
                 <div className="card status-card">
                     <div className="status-card-icon primary"><Icon name="Banknote" size={16} inline /></div>
                     <div className="status-card-content">
@@ -426,6 +458,13 @@ export default function DriverActivityReport() {
                     <div className="status-card-content">
                         <h3>Total Lembur</h3>
                         <p>{formatCurrency(summary.overtime_amount)}</p>
+                    </div>
+                </div>
+                <div className="card status-card">
+                    <div className="status-card-icon warning"><Icon name="Wallet" size={16} inline /></div>
+                    <div className="status-card-content">
+                        <h3>Total Makan Lembur</h3>
+                        <p>{formatCurrency(summary.overtime_meal_amount)}</p>
                     </div>
                 </div>
                 <div className="card status-card">
@@ -472,7 +511,7 @@ export default function DriverActivityReport() {
                         <table className="table">
                             <thead>
                                 <tr>
-                                    {REPORT_SORT_COLUMNS.map((column) => (
+                                    {reportColumns.map((column) => (
                                         <th
                                             key={column.key}
                                             className={`sortable${sortConfig.key === column.key ? ' active' : ''}`}
@@ -496,12 +535,13 @@ export default function DriverActivityReport() {
                                         <td>{divisionLabel(row)}</td>
                                         <td>{row.vehicle_type_name || row.driver_default_vehicle_name || '-'}</td>
                                         <td style={{ textAlign: 'right' }}>{formatCurrency(row.daily_amount)}</td>
-                                        <td style={{ textAlign: 'right' }}>{formatCurrency(row.subuh_amount)}</td>
-                                        <td style={{ textAlign: 'center' }}>{row.rit_count || 0}</td>
-                                        <td style={{ textAlign: 'right' }}>{formatCurrency(row.ritase_amount)}</td>
-                                        <td style={{ textAlign: 'right' }}>{formatCurrency(row.overnight_amount)}</td>
+                                        {showDriverTrip && <td style={{ textAlign: 'right' }}>{formatCurrency(row.subuh_amount)}</td>}
+                                        {showDriverTrip && <td style={{ textAlign: 'center' }}>{row.rit_count || 0}</td>}
+                                        {showDriverTrip && <td style={{ textAlign: 'right' }}>{formatCurrency(row.ritase_amount)}</td>}
+                                        {showDriverTrip && <td style={{ textAlign: 'right' }}>{formatCurrency(row.overnight_amount)}</td>}
                                         <td style={{ textAlign: 'right' }}>{formatCurrency(row.overtime_amount)}</td>
-                                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(row.amount)}</td>
+                                        <td style={{ textAlign: 'right' }}>{formatCurrency(row.overtime_meal_amount)}</td>
+                                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(visibleReportAmount(row, showDriverTrip))}</td>
                                         <td style={{ whiteSpace: 'pre-line' }}>{activityNote(row) || '-'}</td>
                                     </tr>
                                 ))}
@@ -510,11 +550,12 @@ export default function DriverActivityReport() {
                                 <tr>
                                     <td colSpan={4} style={{ fontWeight: 700 }}>TOTAL</td>
                                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.daily_amount)}</td>
-                                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.subuh_amount)}</td>
-                                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{summary.rit}</td>
-                                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.ritase_amount)}</td>
-                                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.overnight_amount)}</td>
+                                    {showDriverTrip && <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.subuh_amount)}</td>}
+                                    {showDriverTrip && <td style={{ textAlign: 'center', fontWeight: 700 }}>{summary.rit}</td>}
+                                    {showDriverTrip && <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.ritase_amount)}</td>}
+                                    {showDriverTrip && <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.overnight_amount)}</td>}
                                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.overtime_amount)}</td>
+                                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.overtime_meal_amount)}</td>
                                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(summary.amount)}</td>
                                     <td></td>
                                 </tr>

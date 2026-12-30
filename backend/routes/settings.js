@@ -1025,6 +1025,48 @@ router.get('/driver-activity-checkin', authenticateToken, hasPermission('admin.s
     }
 });
 
+router.put('/visit-tracking', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
+    try {
+        const enabled = req.body?.enabled === true || req.body?.enabled === 'true';
+        const value = enabled ? 'true' : 'false';
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [value]
+        );
+        res.json({
+            message: enabled
+                ? 'Fitur tracking kunjungan diaktifkan'
+                : 'Fitur tracking kunjungan disembunyikan',
+            visit_tracking_enabled: value
+        });
+    } catch (error) {
+        console.error('Update visit tracking error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+router.put('/driver-vehicle-features', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
+    try {
+        const enabled = req.body?.enabled === true || req.body?.enabled === 'true';
+        const value = enabled ? 'true' : 'false';
+        await pool.query(
+            `INSERT INTO settings (key, value) VALUES ('driver_vehicle_features_enabled', $1)
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = CURRENT_TIMESTAMP`,
+            [value]
+        );
+        res.json({
+            message: enabled
+                ? 'Fitur supir dan kendaraan diaktifkan'
+                : 'Fitur supir dan kendaraan disembunyikan',
+            driver_vehicle_features_enabled: value
+        });
+    } catch (error) {
+        console.error('Update driver vehicle features error:', error);
+        res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
 router.put('/driver-activity-checkin', authenticateToken, hasPermission('admin.settings'), async (req, res) => {
     try {
         const allow = req.body?.allow_admin_skip_checkin === true || req.body?.allow_admin_skip_checkin === 'true';

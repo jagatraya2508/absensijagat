@@ -8,6 +8,7 @@ import { parsePayslipFields } from '../utils/payslipFields';
 import { FACE_MATCH_MAX, FACE_MATCH_MIN, normalizeFaceMatchPercent } from '../utils/faceMatch';
 import { settingsAPI } from '../utils/api';
 import { AVAILABLE_EMPLOYEE_COLUMNS, DEFAULT_VISIBLE_COLUMNS, STORAGE_KEY_EMPLOYEE_COLUMNS, getInitialVisibleColumns } from '../utils/employeeColumns';
+import { formatMoneyInput, moneyNumber } from '../utils/money';
 
 const THEME_PRESETS = [
     { name: 'Merah Marun', icon: 'Circle', primary: '#6D0000', bg: '#fff8f8', card_bg: '#ffffff', btn_bg: '#ef4444', sidebar: '#6D0000', header: '#ffffff' },
@@ -174,7 +175,7 @@ function LogoUploader({ title, type, currentLogoUrl, updateLogoFn, onRemove, hin
 
 
 const TABS = [
-    { id: 'general', label: 'Umum & Tampilan', icon: 'Building2', count: 5, desc: 'Identitas, logo, tema, kolom & daftar driver' },
+    { id: 'general', label: 'Umum & Tampilan', icon: 'Building2', count: 7, desc: 'Identitas, logo, tema, kolom, fitur supir & tracking' },
     { id: 'attendance', label: 'Aturan Absensi', icon: 'MapPin', count: 2, desc: 'Validasi pulang & kemiripan wajah' },
     { id: 'payroll', label: 'Gaji & Lembur', icon: 'Banknote', count: 4, desc: 'Potongan telat, satuan lembur, lembur libur & slip gaji' },
     { id: 'leave', label: 'Cuti & Izin', icon: 'Palmtree', count: 1, desc: 'Kuota, satuan, approval & cuti besar' },
@@ -245,7 +246,7 @@ export default function AdminSettings() {
 
     const { logout, hasPermission } = useAuth();
     const canEditPayslipLayout = hasPermission('admin.payslip_layout');
-    const { settings, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME } = useSettings();
+    const { settings, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields, themeColors, updateTheme, previewTheme, resetPreview, companyName, updateCompanyName, DEFAULT_THEME, driverVehicleEnabled, updateDriverVehicleFeatures, visitTrackingEnabled, updateVisitTracking } = useSettings();
 
     // Company Name state
     const [editCompanyName, setEditCompanyName] = useState(companyName || 'Absensi');
@@ -384,6 +385,47 @@ export default function AdminSettings() {
     const [allowAdminSkipCheckin, setAllowAdminSkipCheckin] = useState(settings.driver_activity_admin_skip_checkin === 'true');
     const [skipCheckinLoading, setSkipCheckinLoading] = useState(false);
     const [skipCheckinMessage, setSkipCheckinMessage] = useState({ type: '', text: '' });
+    const [driverFeatureEnabled, setDriverFeatureEnabled] = useState(driverVehicleEnabled);
+    const [driverFeatureLoading, setDriverFeatureLoading] = useState(false);
+    const [driverFeatureMessage, setDriverFeatureMessage] = useState({ type: '', text: '' });
+
+    useEffect(() => {
+        setDriverFeatureEnabled(driverVehicleEnabled);
+    }, [driverVehicleEnabled]);
+
+    const handleDriverFeatureSave = async () => {
+        setDriverFeatureLoading(true);
+        setDriverFeatureMessage({ type: '', text: '' });
+        try {
+            const res = await updateDriverVehicleFeatures(driverFeatureEnabled);
+            setDriverFeatureMessage({ type: 'success', text: res.message || 'Pengaturan fitur supir dan kendaraan berhasil disimpan.' });
+        } catch (error) {
+            setDriverFeatureMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan fitur supir dan kendaraan' });
+        } finally {
+            setDriverFeatureLoading(false);
+        }
+    };
+
+    const [trackingFeatureEnabled, setTrackingFeatureEnabled] = useState(visitTrackingEnabled);
+    const [trackingFeatureLoading, setTrackingFeatureLoading] = useState(false);
+    const [trackingFeatureMessage, setTrackingFeatureMessage] = useState({ type: '', text: '' });
+
+    useEffect(() => {
+        setTrackingFeatureEnabled(visitTrackingEnabled);
+    }, [visitTrackingEnabled]);
+
+    const handleTrackingFeatureSave = async () => {
+        setTrackingFeatureLoading(true);
+        setTrackingFeatureMessage({ type: '', text: '' });
+        try {
+            const res = await updateVisitTracking(trackingFeatureEnabled);
+            setTrackingFeatureMessage({ type: 'success', text: res.message || 'Pengaturan tracking kunjungan berhasil disimpan.' });
+        } catch (error) {
+            setTrackingFeatureMessage({ type: 'danger', text: error.message || 'Gagal menyimpan pengaturan tracking kunjungan' });
+        } finally {
+            setTrackingFeatureLoading(false);
+        }
+    };
 
     useEffect(() => {
         settingsAPI.getDriverPicker().then(res => {
@@ -472,9 +514,7 @@ export default function AdminSettings() {
         setEmpColumnsLoading(true);
         setEmpColumnsMessage({ type: '', text: '' });
         try {
-            const colsToSave = [...empColumns];
-            if (!colsToSave.includes('name')) colsToSave.push('name');
-            if (!colsToSave.includes('actions')) colsToSave.push('actions');
+            const colsToSave = getInitialVisibleColumns(empColumns);
 
             await settingsAPI.updateEmployeeColumns(colsToSave);
             try {
@@ -1028,6 +1068,86 @@ export default function AdminSettings() {
                 
                 {activeTab === 'general' && (
                     <>
+                <div className="card" style={{ overflow: 'visible' }}>
+                    <div className="card-header">
+                        <h2 className="card-title"><Icon name="Truck" size={16} inline /> Fitur Supir dan Kendaraan</h2>
+                    </div>
+                    <div style={{ padding: '0.5rem 0' }}>
+                        {driverFeatureMessage.text && (
+                            <div className={`alert alert-${driverFeatureMessage.type}`} style={{ marginBottom: '1rem' }}>
+                                <span className="alert-icon">{driverFeatureMessage.type === 'success' ? 'CheckCircle2' : 'AlertTriangle'}</span>
+                                {driverFeatureMessage.text}
+                            </div>
+                        )}
+                        <p style={{ fontSize: '0.85rem', color: 'var(--gray-600)', marginBottom: '1.25rem' }}>
+                            Pilih apakah perusahaan memakai fitur supir, kenek, dan kendaraan. Jika tidak dipakai, menu kendaraan, gaji dan ritase supir/kenek, serta catatan aktivitas disembunyikan. Laporan Aktivitas Naker tetap ada, tanpa informasi RIT, jalan subuh, dan menginap.
+                        </p>
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: `1.5px solid ${driverFeatureEnabled ? 'var(--primary-500)' : 'var(--gray-200)'}`, borderRadius: 10, cursor: 'pointer', background: driverFeatureEnabled ? 'rgba(59, 130, 246, 0.06)' : 'white', marginBottom: '1.25rem' }}>
+                            <input
+                                type="checkbox"
+                                checked={driverFeatureEnabled}
+                                onChange={(e) => setDriverFeatureEnabled(e.target.checked)}
+                                style={{ marginTop: 3, accentColor: 'var(--primary-500)' }}
+                            />
+                            <span>
+                                <strong style={{ display: 'block', fontSize: '0.92rem', color: 'var(--gray-800)' }}>Gunakan fitur supir dan kendaraan</strong>
+                                <span style={{ display: 'block', marginTop: 4, fontSize: '0.8rem', color: 'var(--gray-600)', lineHeight: 1.45 }}>
+                                    Aktifkan jika ada perhitungan gaji, ritase, uang jalan, catatan aktivitas, dan laporan untuk supir serta kenek.
+                                </span>
+                            </span>
+                        </label>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleDriverFeatureSave}
+                            disabled={driverFeatureLoading}
+                            style={{ minWidth: '180px', height: '42px' }}
+                        >
+                            {driverFeatureLoading ? 'Menyimpan...' : 'Simpan Pengaturan Fitur'}
+                        </button>
+                    </div>
+                </div>
+
+                <div className="card" style={{ overflow: 'visible' }}>
+                    <div className="card-header">
+                        <h2 className="card-title"><Icon name="MapPin" size={16} inline /> Fitur Tracking Kunjungan</h2>
+                    </div>
+                    <div style={{ padding: '0.5rem 0' }}>
+                        {trackingFeatureMessage.text && (
+                            <div className={`alert alert-${trackingFeatureMessage.type}`} style={{ marginBottom: '1rem' }}>
+                                <span className="alert-icon">{trackingFeatureMessage.type === 'success' ? 'CheckCircle2' : 'AlertTriangle'}</span>
+                                {trackingFeatureMessage.text}
+                            </div>
+                        )}
+                        <p style={{ fontSize: '0.85rem', color: 'var(--gray-600)', marginBottom: '1.25rem' }}>
+                            Pilih apakah perusahaan memakai tracking kunjungan. Jika tidak dipakai, menu tracking, tracking kunjungan, master customer, serta akses collector, sales, dan tracking di data karyawan disembunyikan.
+                        </p>
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: `1.5px solid ${trackingFeatureEnabled ? 'var(--primary-500)' : 'var(--gray-200)'}`, borderRadius: 10, cursor: 'pointer', background: trackingFeatureEnabled ? 'rgba(59, 130, 246, 0.06)' : 'white', marginBottom: '1.25rem' }}>
+                            <input
+                                type="checkbox"
+                                checked={trackingFeatureEnabled}
+                                onChange={(e) => setTrackingFeatureEnabled(e.target.checked)}
+                                style={{ marginTop: 3, accentColor: 'var(--primary-500)' }}
+                            />
+                            <span>
+                                <strong style={{ display: 'block', fontSize: '0.92rem', color: 'var(--gray-800)' }}>Gunakan fitur tracking kunjungan</strong>
+                                <span style={{ display: 'block', marginTop: 4, fontSize: '0.8rem', color: 'var(--gray-600)', lineHeight: 1.45 }}>
+                                    Aktifkan jika ada kunjungan, penagihan, penjualan, atau pemantauan lokasi lapangan ke customer.
+                                </span>
+                            </span>
+                        </label>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleTrackingFeatureSave}
+                            disabled={trackingFeatureLoading}
+                            style={{ minWidth: '180px', height: '42px' }}
+                        >
+                            {trackingFeatureLoading ? 'Menyimpan...' : 'Simpan Pengaturan Tracking'}
+                        </button>
+                    </div>
+                </div>
+
                         {/* ============ COMPANY NAME SECTION ============ */}
                 <div className="card" style={{ overflow: 'visible' }}>
                     <div className="card-header">
@@ -1837,6 +1957,8 @@ export default function AdminSettings() {
                     </div>
                 </div>
 
+                {driverVehicleEnabled && (
+                <>
                 <div className="card" style={{ overflow: 'visible' }}>
                     <div className="card-header">
                         <h2 className="card-title"><Icon name="Truck" size={16} inline /> Daftar Pilihan Driver</h2>
@@ -2013,6 +2135,8 @@ export default function AdminSettings() {
                         </button>
                     </div>
                 </div>
+                </>
+                )}
                     </>
                 )}
 
@@ -2433,12 +2557,11 @@ export default function AdminSettings() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                             <span style={{ fontWeight: 600, color: 'var(--gray-500)' }}>Rp</span>
                                             <input
-                                                type="number"
-                                                min="0"
-                                                step="100"
+                                                type="text"
+                                                inputMode="decimal"
                                                 className="form-input"
-                                                value={lateDeductionSettings.late_deduction_rate_per_minute}
-                                                onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_deduction_rate_per_minute: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                                                value={formatMoneyInput(lateDeductionSettings.late_deduction_rate_per_minute)}
+                                                onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_deduction_rate_per_minute: Math.max(0, moneyNumber(e.target.value)) }))}
                                                 style={{ fontWeight: 600 }}
                                             />
                                         </div>
@@ -2493,12 +2616,11 @@ export default function AdminSettings() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                             <span style={{ fontWeight: 600, color: 'var(--gray-500)' }}>Rp</span>
                                             <input
-                                                type="number"
-                                                min="0"
-                                                step="1000"
+                                                type="text"
+                                                inputMode="decimal"
                                                 className="form-input"
-                                                value={lateDeductionSettings.late_deduction_rate_per_hour}
-                                                onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_deduction_rate_per_hour: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                                                value={formatMoneyInput(lateDeductionSettings.late_deduction_rate_per_hour)}
+                                                onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_deduction_rate_per_hour: Math.max(0, moneyNumber(e.target.value)) }))}
                                                 style={{ fontWeight: 600 }}
                                             />
                                         </div>
@@ -2605,12 +2727,11 @@ export default function AdminSettings() {
                                     <div style={{ maxWidth: 360 }}>
                                         <label className="form-label" style={{ fontSize: '0.85rem' }}>Nominal Denda per 1 Kali Terlambat (Rp)</label>
                                         <input
-                                            type="number"
-                                            min="0"
-                                            step="1000"
+                                            type="text"
+                                            inputMode="decimal"
                                             className="form-input"
-                                            value={lateDeductionSettings.late_fine_amount}
-                                            onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_fine_amount: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                                            value={formatMoneyInput(lateDeductionSettings.late_fine_amount)}
+                                            onChange={(e) => setLateDeductionSettings(prev => ({ ...prev, late_fine_amount: Math.max(0, moneyNumber(e.target.value)) }))}
                                         />
                                         <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.35rem' }}>
                                             Denda ini dikenakan sekali setiap hari karyawan terlambat melewati toleransi, di samping potongan per menit atau per jam.
@@ -3285,12 +3406,11 @@ export default function AdminSettings() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                             <span style={{ fontSize: '0.9rem', color: 'var(--gray-600)', fontWeight: 600 }}>Rp</span>
                                             <input
-                                                type="number"
-                                                step="1000"
-                                                min="0"
+                                                type="text"
+                                                inputMode="decimal"
                                                 className="form-input"
-                                                value={holidayOtSettings.holiday_overtime_fixed_sunday}
-                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_sunday: parseFloat(e.target.value) || 0 }))}
+                                                value={formatMoneyInput(holidayOtSettings.holiday_overtime_fixed_sunday)}
+                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_sunday: moneyNumber(e.target.value) }))}
                                                 style={{ fontWeight: 600, fontSize: '1rem' }}
                                             />
                                             <span style={{ fontSize: '0.8rem', color: 'var(--gray-500)', whiteSpace: 'nowrap' }}>/ jam</span>
@@ -3378,12 +3498,11 @@ export default function AdminSettings() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                             <span style={{ fontSize: '0.9rem', color: 'var(--gray-600)', fontWeight: 600 }}>Rp</span>
                                             <input
-                                                type="number"
-                                                step="1000"
-                                                min="0"
+                                                type="text"
+                                                inputMode="decimal"
                                                 className="form-input"
-                                                value={holidayOtSettings.holiday_overtime_fixed_national}
-                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_national: parseFloat(e.target.value) || 0 }))}
+                                                value={formatMoneyInput(holidayOtSettings.holiday_overtime_fixed_national)}
+                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_national: moneyNumber(e.target.value) }))}
                                                 style={{ fontWeight: 600, fontSize: '1rem' }}
                                             />
                                             <span style={{ fontSize: '0.8rem', color: 'var(--gray-500)', whiteSpace: 'nowrap' }}>/ jam</span>
@@ -3471,12 +3590,11 @@ export default function AdminSettings() {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                             <span style={{ fontSize: '0.9rem', color: 'var(--gray-600)', fontWeight: 600 }}>Rp</span>
                                             <input
-                                                type="number"
-                                                step="1000"
-                                                min="0"
+                                                type="text"
+                                                inputMode="decimal"
                                                 className="form-input"
-                                                value={holidayOtSettings.holiday_overtime_fixed_offday}
-                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_offday: parseFloat(e.target.value) || 0 }))}
+                                                value={formatMoneyInput(holidayOtSettings.holiday_overtime_fixed_offday)}
+                                                onChange={(e) => setHolidayOtSettings(prev => ({ ...prev, holiday_overtime_fixed_offday: moneyNumber(e.target.value) }))}
                                                 style={{ fontWeight: 600, fontSize: '1rem' }}
                                             />
                                             <span style={{ fontSize: '0.8rem', color: 'var(--gray-500)', whiteSpace: 'nowrap' }}>/ jam</span>

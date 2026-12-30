@@ -64,12 +64,14 @@ app.use('/api/assessments', require('./routes/assessments'));
 app.use('/api/recruitment', require('./routes/recruitment'));
 app.use('/api/work-schedules', require('./routes/workSchedules'));
 app.use('/api/shift-change-requests', require('./routes/shiftChangeRequests'));
+const { requireDriverVehicleFeatures } = require('./utils/driverFeatures');
 app.use('/api/driver-activities', require('./routes/driverActivities'));
-app.use('/api/driver-tracking', require('./routes/driverTracking'));
-app.use('/api/customers', require('./routes/customers'));
+const { requireVisitTracking } = require('./utils/visitTracking');
+app.use('/api/driver-tracking', requireVisitTracking, require('./routes/driverTracking'));
+app.use('/api/customers', requireVisitTracking, require('./routes/customers'));
 app.use('/api/assets', require('./routes/assets'));
-app.use('/api/vehicle-types', require('./routes/vehicleTypes'));
-app.use('/api/driver-salary-rates', require('./routes/driverSalaryRates'));
+app.use('/api/vehicle-types', requireDriverVehicleFeatures, require('./routes/vehicleTypes'));
+app.use('/api/driver-salary-rates', requireDriverVehicleFeatures, require('./routes/driverSalaryRates'));
 app.use('/api/calendar', require('./routes/calendar'));
 app.use('/api/manual-attendances', require('./routes/manual_attendances'));
 app.use('/api/roles', require('./routes/roles'));
@@ -94,6 +96,14 @@ async function initDatabase() {
         await pool.query(`
           INSERT INTO settings (key, value) VALUES ('holiday_overtime_enabled', 'false')
           ON CONFLICT (key) DO UPDATE SET value = 'false', updated_at = CURRENT_TIMESTAMP
+        `);
+        await pool.query(`
+          INSERT INTO settings (key, value) VALUES ('driver_vehicle_features_enabled', 'true')
+          ON CONFLICT (key) DO NOTHING
+        `);
+        await pool.query(`
+          INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', 'true')
+          ON CONFLICT (key) DO NOTHING
         `);
         await ensureOrgApprovalSchema(pool);
         await ensureNotificationSchema(pool);

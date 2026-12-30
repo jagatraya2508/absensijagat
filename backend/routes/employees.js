@@ -278,6 +278,7 @@ router.get('/', authenticateToken, hasPermission('admin.employees'), async (req,
                    COALESCE(ed.transport_allowance, 0) as transport_allowance,
                    COALESCE(ed.meal_allowance, 0) as meal_allowance,
                    COALESCE(ed.overtime_rate, 50000) as overtime_rate,
+                   COALESCE(ed.overtime_meal_allowance, 20000) as overtime_meal_allowance,
                    ed.is_driver, ed.is_collector, ed.is_sales, ed.use_tracking, COALESCE(ed.receives_tuang, true) as receives_tuang, ed.driver_subuh_allowance, ed.driver_rit_allowance, ed.driver_inap_allowance, ed.driver_ritase_allowance, ed.driver_ritase_dekat_allowance, ed.driver_ritase_jauh_allowance,
                    ed.bpjs_kes_enrolled, ed.bpjs_jht_enrolled, ed.bpjs_jp_enrolled, ed.bpjs_jkk_enrolled, ed.bpjs_jkm_enrolled, ed.pph21_enabled,
                    ed.bpjs_kes_employee_rate, ed.bpjs_kes_company_rate, ed.bpjs_jht_employee_rate, ed.bpjs_jht_company_rate,
@@ -918,6 +919,7 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
             bank_name, bank_account, bank_holder,
             npwp, bpjs_kesehatan_no, bpjs_ketenagakerjaan_no,
             basic_salary, salary_type, transport_allowance, meal_allowance, appreciation_allowance, overtime_rate,
+            overtime_meal_allowance,
             transport_allowance_period, meal_allowance_period, appreciation_allowance_period,
             tax_status, emergency_contact_name, emergency_contact_phone,
             is_driver, driver_role, use_salary_list, is_collector, is_sales, use_tracking, driver_subuh_allowance, driver_rit_allowance, driver_inap_allowance, driver_ritase_allowance, driver_ritase_dekat_allowance, driver_ritase_jauh_allowance,
@@ -1109,6 +1111,11 @@ router.put('/:id', authenticateToken, hasPermission('admin.employees'), async (r
             allowancePeriod(meal_allowance_period),
             allowancePeriod(appreciation_allowance_period),
         ]);
+
+        await pool.query(
+            'UPDATE employee_details SET overtime_meal_allowance = $2 WHERE user_id = $1',
+            [id, parseFloat(overtime_meal_allowance) || 0]
+        );
 
         // Manage locations
         if (Array.isArray(location_ids)) {

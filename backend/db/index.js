@@ -126,6 +126,14 @@ pool.query('ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS appreciation_a
   .catch((err) => console.warn('DB patch appreciation_allowance:', err.message));
 pool.query('ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS appreciation_allowance DECIMAL(15,2) DEFAULT 0')
   .catch((err) => console.warn('DB patch payroll appreciation_allowance:', err.message));
+pool.query('ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS overtime_meal_allowance DECIMAL(15,2) DEFAULT 20000')
+  .catch((err) => console.warn('DB patch overtime_meal_allowance:', err.message));
+pool.query('ALTER TABLE employee_details ALTER COLUMN overtime_meal_allowance SET DEFAULT 20000')
+  .catch((err) => console.warn('DB patch overtime_meal_allowance default:', err.message));
+pool.query('ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS overtime_meal_days INTEGER DEFAULT 0')
+  .catch((err) => console.warn('DB patch payroll overtime_meal_days:', err.message));
+pool.query('ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS overtime_meal_amount DECIMAL(15,2) DEFAULT 0')
+  .catch((err) => console.warn('DB patch payroll overtime_meal_amount:', err.message));
 pool.query(`
   ALTER TABLE payroll_items 
     ADD COLUMN IF NOT EXISTS late_minutes INTEGER DEFAULT 0,

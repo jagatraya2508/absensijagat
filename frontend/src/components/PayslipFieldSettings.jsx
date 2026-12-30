@@ -1,6 +1,14 @@
 import { PAYSLIP_GROUPS } from '../utils/payslipFields';
+import { useSettings } from '../context/SettingsContext';
+
+const DRIVER_PAYSLIP_KEYS = new Set(['driver_subuh', 'driver_rit', 'driver_overnight', 'driver_ritase']);
 
 export default function PayslipFieldSettings({ value, onChange }) {
+    const { driverVehicleEnabled } = useSettings();
+    const groups = PAYSLIP_GROUPS.map((group) => ({
+        ...group,
+        fields: group.fields.filter((field) => driverVehicleEnabled || !DRIVER_PAYSLIP_KEYS.has(field.key)),
+    }));
     function toggle(key) {
         onChange({
             ...value,
@@ -10,7 +18,7 @@ export default function PayslipFieldSettings({ value, onChange }) {
 
     function setAll(checked) {
         const fields = {};
-        PAYSLIP_GROUPS.forEach((group) => {
+        groups.forEach((group) => {
             group.fields.forEach((field) => { fields[field.key] = checked; });
         });
         onChange({ ...value, fields });
@@ -33,7 +41,7 @@ export default function PayslipFieldSettings({ value, onChange }) {
                 <button type="button" className="btn btn-outline" onClick={() => setAll(true)}>Pilih semua</button>
                 <button type="button" className="btn btn-outline" onClick={() => setAll(false)}>Kosongkan</button>
             </div>
-            {PAYSLIP_GROUPS.map((group) => (
+            {groups.map((group) => (
                 <div key={group.id} className="payslip-field-group">
                     <h4>{group.title}</h4>
                     <div className="payslip-field-grid">

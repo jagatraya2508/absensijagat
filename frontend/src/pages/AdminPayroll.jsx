@@ -30,7 +30,7 @@ function defaultWeekRange() {
 }
 
 export default function AdminPayroll() {
-    const { settings, updatePayslipFields } = useSettings();
+    const { settings, updatePayslipFields, driverVehicleEnabled } = useSettings();
     const { hasPermission } = useAuth();
     const canEditPayslipLayout = hasPermission('admin.payslip_layout');
     const showPayslipLogo = settings.payslip_show_logo !== 'false' && !!settings.app_logo;
@@ -295,6 +295,7 @@ export default function AdminPayroll() {
         sum.allowance += (parseFloat(item.transport_allowance) || 0) + (parseFloat(item.meal_allowance) || 0) + (parseFloat(item.appreciation_allowance) || 0);
         sum.overtimeHours += parseFloat(item.overtime_hours) || 0;
         sum.overtime += parseFloat(item.overtime_amount) || 0;
+        sum.overtimeMeal += parseFloat(item.overtime_meal_amount) || 0;
         sum.tuang += parseFloat(item.tuang_amount) || 0;
         sum.gross += parseFloat(item.gross_income) || 0;
         sum.bpjs += (parseFloat(item.bpjs_kes_employee) || 0) + (parseFloat(item.bpjs_jht_employee) || 0) + (parseFloat(item.bpjs_jp_employee) || 0);
@@ -303,7 +304,7 @@ export default function AdminPayroll() {
         sum.loan += parseFloat(item.loan_deduction) || 0;
         sum.net += parseFloat(item.net_salary) || 0;
         return sum;
-    }, { basic: 0, allowance: 0, overtimeHours: 0, overtime: 0, tuang: 0, gross: 0, bpjs: 0, pph: 0, late: 0, loan: 0, net: 0 });
+    }, { basic: 0, allowance: 0, overtimeHours: 0, overtime: 0, overtimeMeal: 0, tuang: 0, gross: 0, bpjs: 0, pph: 0, late: 0, loan: 0, net: 0 });
 
     function sortMark(key) {
         if (detailSort.key !== key) return <Icon name="ArrowUpDown" size={12} />;
@@ -415,10 +416,13 @@ export default function AdminPayroll() {
             ['meal_allowance', 'Tunjangan Makan', slip.meal_allowance],
             ['appreciation_allowance', 'Tunjangan Apresiasi', slip.appreciation_allowance],
             ['overtime', `Lembur (${formatOvertimeDuration(slip.overtime_hours)})`, slip.overtime_amount],
-            ['driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount],
-            ['driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount],
-            ['driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount],
-            ['driver_ritase', `Uang Ritase (${(parseInt(slip.driver_extra_rit_dekat, 10) || 0) + (parseInt(slip.driver_extra_rit_jauh, 10) || 0)} trip)`, (parseFloat(slip.driver_ritase_dekat_amount) || 0) + (parseFloat(slip.driver_ritase_jauh_amount) || 0)],
+            ['overtime_meal', `Uang Makan Lembur (${slip.overtime_meal_days || 0} hari)`, slip.overtime_meal_amount],
+            ...(driverVehicleEnabled ? [
+                ['driver_subuh', `Uang Jalan Subuh (${slip.driver_subuh_days || 0} hari)`, slip.driver_subuh_amount],
+                ['driver_rit', `Uang Mel/RIT (${slip.driver_rit_total || 0} trip)`, slip.driver_rit_amount],
+                ['driver_overnight', `Uang Menginap (${slip.driver_overnight_days || 0} hari)`, slip.driver_overnight_amount],
+                ['driver_ritase', `Uang Ritase (${(parseInt(slip.driver_extra_rit_dekat, 10) || 0) + (parseInt(slip.driver_extra_rit_jauh, 10) || 0)} trip)`, (parseFloat(slip.driver_ritase_dekat_amount) || 0) + (parseFloat(slip.driver_ritase_jauh_amount) || 0)],
+            ] : []),
             ['tuang', `Insentif Tuang (${slip.tuang_days || 0} hari)`, slip.tuang_amount],
         ].filter(([key, , amount]) => payslipShows(slipConfig, key, amount));
         const base = parseFloat(slip.basic_salary) || 1;
@@ -534,8 +538,8 @@ export default function AdminPayroll() {
                                 {error && <div className="alert alert-danger mb-3"><span className="alert-icon"><Icon name="AlertTriangle" size={16} inline /></span> {error}</div>}
                                 <div style={{ padding: '1rem', background: 'rgba(59,130,246,0.1)', borderRadius: 'var(--radius-md)', marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--gray-300)' }}>
                                     <Icon name="Info" size={16} inline /> {genForm.period_type === 'weekly'
-                                        ? 'Payroll mingguan untuk karyawan gaji mingguan dan harian. Absensi dan lembur dihitung dari tanggal yang dipilih. Tunjangan harian dikali hari hadir, tunjangan mingguan dihitung satu minggu, dan tunjangan bulanan dibagi 4.'
-                                        : 'Payroll bulanan menghitung gaji pokok, tunjangan, lembur, BPJS, PPh 21, dan potongan pinjaman. Karyawan gaji mingguan tidak ikut di sini.'}
+                                        ? 'Payroll mingguan untuk karyawan gaji mingguan dan harian. Absensi dan lembur dihitung dari tanggal yang dipilih. Setiap hari lembur menambah uang makan lembur sesuai tarif karyawan, lalu dibayar bersama gaji. Tunjangan harian dikali hari hadir, tunjangan mingguan dihitung satu minggu, dan tunjangan bulanan dibagi 4.'
+                                        : 'Payroll bulanan menghitung gaji pokok, tunjangan, lembur, uang makan lembur, BPJS, PPh 21, dan potongan pinjaman. Setiap hari lembur menambah uang makan lembur sesuai tarif karyawan, lalu dibayar bersama gaji. Karyawan gaji mingguan tidak ikut di sini.'}
                                 </div>
                                 <div className="payslip-scope-options" style={{ marginBottom: '1rem' }}>
                                     <label className="payslip-field-check">
@@ -642,6 +646,7 @@ export default function AdminPayroll() {
                                             <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('tunjangan')}>Tunjangan {sortMark('tunjangan')}</th>
                                             <th className="sortable" style={{ textAlign: 'center' }} onClick={() => requestDetailSort('overtime_hours')}>Jam Lembur {sortMark('overtime_hours')}</th>
                                             <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('overtime_amount')}>Nilai Lembur {sortMark('overtime_amount')}</th>
+                                            <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('overtime_meal_amount')}>Uang Makan Lembur {sortMark('overtime_meal_amount')}</th>
                                             <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('tuang_amount')}>Tuang {sortMark('tuang_amount')}</th>
                                             <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('gross_income')}>Gross {sortMark('gross_income')}</th>
                                             <th className="sortable" style={{ textAlign: 'right' }} onClick={() => requestDetailSort('bpjs')}>BPJS {sortMark('bpjs')}</th>
@@ -670,6 +675,7 @@ export default function AdminPayroll() {
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(tunjangan)}</td>
                                                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{formatOvertimeDuration(item.overtime_hours)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.overtime_amount)}</td>
+                                                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.overtime_meal_amount || 0)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.tuang_amount || 0)}</td>
                                                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatCurrency(item.gross_income)}</td>
                                                     <td style={{ textAlign: 'right', color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(bpjsTotal)}</td>
@@ -688,7 +694,7 @@ export default function AdminPayroll() {
                                         })}
                                         {pagedDetailItems.length === 0 && (
                                             <tr>
-                                                <td colSpan={15} style={{ textAlign: 'center', color: 'var(--gray-500)', padding: '1.25rem' }}>
+                                                <td colSpan={16} style={{ textAlign: 'center', color: 'var(--gray-500)', padding: '1.25rem' }}>
                                                     Karyawan ini tidak ada di payroll periode ini
                                                 </td>
                                             </tr>
@@ -703,6 +709,7 @@ export default function AdminPayroll() {
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.allowance)}</td>
                                             <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatOvertimeDuration(detailTotals.overtimeHours)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.overtime)}</td>
+                                            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.overtimeMeal)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.tuang)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{formatCurrency(detailTotals.gross)}</td>
                                             <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--danger-500)', whiteSpace: 'nowrap' }}>-{formatCurrency(detailTotals.bpjs)}</td>

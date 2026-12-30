@@ -9,6 +9,7 @@ const nodemailer = require('nodemailer');
 const { pool } = require('../db');
 const { getActiveLicenseInfo } = require('../utils/licenseCheck');
 const { JWT_SECRET, authenticateToken, isAdmin } = require('../middleware/auth');
+const { isDriverVehicleEnabled } = require('../utils/driverFeatures');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 
@@ -194,6 +195,10 @@ router.post('/login', async (req, res) => {
 
         if (!validPassword) {
             return res.status(401).json({ error: 'Employee ID atau password salah' });
+        }
+
+        if (user.role === 'driver_activity' && !(await isDriverVehicleEnabled())) {
+            return res.status(403).json({ error: 'Fitur supir dan kendaraan sedang tidak digunakan' });
         }
 
         const token = jwt.sign(

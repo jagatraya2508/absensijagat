@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { authAPI, licenseAPI, rolesAPI } from '../utils/api';
+import { useSettings } from '../context/SettingsContext';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -8,8 +9,10 @@ import Icon from '../components/Icon';
 const USER_PAGE_SIZE = 10;
 
 export default function AdminUsers() {
+    const { driverVehicleEnabled } = useSettings();
     const [users, setUsers] = useState([]);
     const [roles, setRoles] = useState([]);
+    const visibleRoles = roles.filter((role) => driverVehicleEnabled || role.name !== 'driver_activity');
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
     const [editingUser, setEditingUser] = useState(null);
@@ -503,7 +506,7 @@ export default function AdminUsers() {
                                                     transition: 'all 0.2s ease'
                                                 }}
                                             >
-                                                {roles.map(r => (
+                                                {visibleRoles.map(r => (
                                                     <option key={r.id} value={r.name}>
                                                         {r.label}
                                                     </option>
@@ -553,7 +556,7 @@ export default function AdminUsers() {
                                     value={formData.role}
                                     onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                                 >
-                                    {roles.map(r => (
+                                    {visibleRoles.map(r => (
                                         <option key={r.id} value={r.name}>{r.label}</option>
                                     ))}
                                 </select>

@@ -259,6 +259,7 @@ CREATE TABLE IF NOT EXISTS employee_details (
     meal_allowance_period VARCHAR(10) DEFAULT 'monthly' CHECK (meal_allowance_period IN ('daily', 'weekly', 'monthly')),
     appreciation_allowance_period VARCHAR(10) DEFAULT 'monthly' CHECK (appreciation_allowance_period IN ('daily', 'weekly', 'monthly')),
     overtime_rate DECIMAL(15,2) DEFAULT 50000,
+    overtime_meal_allowance DECIMAL(15,2) DEFAULT 20000,
     tax_status VARCHAR(10) DEFAULT 'TK/0',
     emergency_contact_name VARCHAR(100),
     emergency_contact_phone VARCHAR(20),
@@ -409,6 +410,8 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     appreciation_allowance DECIMAL(15,2) DEFAULT 0,
     overtime_hours DECIMAL(8,4) DEFAULT 0,
     overtime_amount DECIMAL(15,2) DEFAULT 0,
+    overtime_meal_days INTEGER DEFAULT 0,
+    overtime_meal_amount DECIMAL(15,2) DEFAULT 0,
     bpjs_kes_employee DECIMAL(15,2) DEFAULT 0,
     bpjs_kes_company DECIMAL(15,2) DEFAULT 0,
     bpjs_jht_employee DECIMAL(15,2) DEFAULT 0,
@@ -820,6 +823,8 @@ INSERT INTO settings (key, value) VALUES ('holiday_overtime_fixed_offday', '5000
 INSERT INTO settings (key, value) VALUES ('overtime_after_shift_mode', 'required') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('holiday_overtime_request_mode', 'required') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('driver_activity_admin_skip_checkin', 'false') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('driver_vehicle_features_enabled', 'true') ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value) VALUES ('visit_tracking_enabled', 'true') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('late_fine_enabled', 'false') ON CONFLICT DO NOTHING;
 INSERT INTO settings (key, value) VALUES ('late_fine_amount', '0') ON CONFLICT DO NOTHING;
 
@@ -1199,6 +1204,9 @@ ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS transport_allowance_period
 ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS meal_allowance_period VARCHAR(10) DEFAULT 'monthly';
 ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS appreciation_allowance_period VARCHAR(10) DEFAULT 'monthly';
 ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS appreciation_allowance DECIMAL(15,2) DEFAULT 0;
+ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS overtime_meal_allowance DECIMAL(15,2) DEFAULT 20000;
+ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS overtime_meal_days INTEGER DEFAULT 0;
+ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS overtime_meal_amount DECIMAL(15,2) DEFAULT 0;
 ALTER TABLE driver_activities ADD COLUMN IF NOT EXISTS ritase_dekat INTEGER DEFAULT 0;
 ALTER TABLE driver_activities ADD COLUMN IF NOT EXISTS ritase_jauh INTEGER DEFAULT 0;
 

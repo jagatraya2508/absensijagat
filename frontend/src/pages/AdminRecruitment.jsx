@@ -1,6 +1,7 @@
 import Icon from '../components/Icon';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { formatMoneyInput, parseMoneyInput } from '../utils/money';
 
 const API = import.meta.env.VITE_API || '';
 
@@ -725,14 +726,14 @@ export default function AdminRecruitment() {
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                                     <div className="form-group">
                                         <label className="form-label">Gaji Minimum</label>
-                                        <input type="number" className="form-input" value={positionForm.salary_range_min}
-                                            onChange={e => setPositionForm(f => ({ ...f, salary_range_min: e.target.value }))}
+                                        <input type="text" inputMode="decimal" className="form-input" value={formatMoneyInput(positionForm.salary_range_min)}
+                                            onChange={e => setPositionForm(f => ({ ...f, salary_range_min: parseMoneyInput(e.target.value) }))}
                                             placeholder="0" />
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label">Gaji Maksimum</label>
-                                        <input type="number" className="form-input" value={positionForm.salary_range_max}
-                                            onChange={e => setPositionForm(f => ({ ...f, salary_range_max: e.target.value }))}
+                                        <input type="text" inputMode="decimal" className="form-input" value={formatMoneyInput(positionForm.salary_range_max)}
+                                            onChange={e => setPositionForm(f => ({ ...f, salary_range_max: parseMoneyInput(e.target.value) }))}
                                             placeholder="0" />
                                     </div>
                                 </div>

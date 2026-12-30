@@ -1,11 +1,13 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI } from '../utils/api';
+import { useSettings } from './SettingsContext';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const { driverVehicleEnabled } = useSettings();
 
     useEffect(() => {
         checkAuth();
@@ -64,7 +66,7 @@ export function AuthProvider({ children }) {
 
     function restrictedHomePath() {
         if (user?.role === 'kiosk') return '/kiosk';
-        if (user?.role === 'driver_activity') return '/driver-activity';
+        if (user?.role === 'driver_activity') return driverVehicleEnabled ? '/driver-activity' : '/change-password';
         return null;
     }
 

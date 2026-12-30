@@ -9,6 +9,34 @@ const { getOvertimeCalcSettings, resolveSplHours, calcOvertimeAmount, roundHours
 const { detectHoliday, getHolidayOvertimePaySettings, holidayPayForType } = require('../utils/holiday');
 const { listAutoOvertimeDays } = require('../utils/autoOvertime');
 const canManageDriverActivities = hasPermission('admin.driver_activities');
+const { isDriverVehicleEnabled } = require('../utils/driverFeatures');
+
+function isActivityReportPath(pathname) {
+    return pathname === '/report'
+        || pathname === '/report-divisions'
+        || pathname === '/report-people'
+        || pathname.startsWith('/export/report/');
+}
+
+router.use(async (req, res, next) => {
+    if (isActivityReportPath(req.path)) return next();
+    try {
+        if (await isDriverVehicleEnabled()) return next();
+        return res.status(403).json({ error: 'Fitur supir dan kendaraan sedang tidak digunakan' });
+    } catch (error) {
+        console.error('Driver vehicle feature check error:', error);
+        return res.status(500).json({ error: 'Terjadi kesalahan server' });
+    }
+});
+
+function tripAllowanceAmount(row) {
+    return money(row?.subuh_amount) + money(row?.rit_amount) + money(row?.ritase_amount) + money(row?.overnight_amount);
+}
+
+function visibleReportAmount(row, driverFeaturesOn) {
+    const amount = money(row?.amount);
+    return driverFeaturesOn ? amount : amount - tripAllowanceAmount(row);
+}
 const PDFDocument = require('pdfkit');
 const ExcelJS = require('exceljs');
 
@@ -369,21 +397,28 @@ function addAmount(map, key, amount) {
 
 async function loadOvertimeByDay(rows) {
     const overtimeByDay = new Map();
-    if (!rows.length) return overtimeByDay;
+    const overtimeDays = new Set();
+    const mealRateByUser = new Map();
+    if (!rows.length) return { overtimeByDay, overtimeDays, mealRateByUser };
 
     const userIds = [...new Set(rows.map((row) => parseInt(row.user_id, 10)).filter(Boolean))];
     const dates = rows.map((row) => activityDateYmd(row.activity_date)).filter(Boolean).sort();
-    if (!userIds.length || !dates.length) return overtimeByDay;
+    if (!userIds.length || !dates.length) return { overtimeByDay, overtimeDays, mealRateByUser };
 
     const start = dates[0];
     const end = dates[dates.length - 1];
     const rateResult = await pool.query(
-        `SELECT user_id, COALESCE(overtime_rate, 50000) AS overtime_rate
+        `SELECT user_id,
+                COALESCE(overtime_rate, 50000) AS overtime_rate,
+                COALESCE(overtime_meal_allowance, 20000) AS overtime_meal_allowance
          FROM employee_details
          WHERE user_id = ANY($1::int[])`,
         [userIds]
     );
     const rateByUser = new Map(rateResult.rows.map((row) => [String(row.user_id), money(row.overtime_rate) || 50000]));
+    rateResult.rows.forEach((row) => {
+        mealRateByUser.set(String(row.user_id), money(row.overtime_meal_allowance));
+    });
     const hourlyRate = (userId) => rateByUser.get(String(userId)) || 50000;
 
     const { unit, durationMode } = await getOvertimeCalcSettings(pool);
@@ -406,6 +441,7 @@ async function loadOvertimeByDay(rows) {
             ? calcOvertimeAmount(recordHours, row.rate_per_hour || hourlyRate(row.user_id), 1, unit)
             : (parseFloat(row.total_amount) || 0);
         addAmount(overtimeByDay, key, amount);
+        if ((parseFloat(row.hours) || 0) > 0) overtimeDays.add(key);
     }
 
     const requests = await pool.query(
@@ -464,6 +500,7 @@ async function loadOvertimeByDay(rows) {
                 unit
             )
         );
+        overtimeDays.add(`${row.user_id}|${dateKey}`);
     }
 
     const autoDays = await listAutoOvertimeDays({
@@ -487,9 +524,10 @@ async function loadOvertimeByDay(rows) {
             amount = calcOvertimeAmount(day.hours, hourlyRate(day.user_id), day.rule?.rate_multiplier || 1.5, unit);
         }
         addAmount(overtimeByDay, `${day.user_id}|${day.date}`, amount);
+        if ((parseFloat(day.hours) || 0) > 0) overtimeDays.add(`${day.user_id}|${day.date}`);
     }
 
-    return overtimeByDay;
+    return { overtimeByDay, overtimeDays, mealRateByUser };
 }
 
 async function enrichReportRows(rows) {
@@ -511,11 +549,12 @@ async function enrichReportRows(rows) {
         dailyByDay.set(dayKey, dailyRate);
     }
 
-    const overtimeByDay = await loadOvertimeByDay(rows);
+    const { overtimeByDay, overtimeDays, mealRateByUser } = await loadOvertimeByDay(rows);
     const paidDays = new Set();
     const paidSubuh = new Set();
     const paidOvernight = new Set();
     const paidOvertime = new Set();
+    const paidOvertimeMeal = new Set();
     const enriched = [];
 
     for (const row of rows) {
@@ -530,6 +569,17 @@ async function enrichReportRows(rows) {
         if (!paidOvertime.has(dayKey)) {
             paidOvertime.add(dayKey);
             overtimeAmount = overtimeByDay.get(dayKey) || 0;
+        }
+
+        let overtimeMealAmount = 0;
+        if (!paidOvertimeMeal.has(dayKey)) {
+            paidOvertimeMeal.add(dayKey);
+            if (overtimeDays.has(dayKey)) {
+                const mealRate = mealRateByUser.has(String(row.user_id))
+                    ? mealRateByUser.get(String(row.user_id))
+                    : 20000;
+                overtimeMealAmount = money(mealRate);
+            }
         }
 
         let subuhAmount = 0;
@@ -559,8 +609,9 @@ async function enrichReportRows(rows) {
             ritase_amount: ritaseAmount,
             overnight_amount: overnightAmount,
             overtime_amount: overtimeAmount,
+            overtime_meal_amount: overtimeMealAmount,
             allowance_amount: allowanceAmount,
-            amount: dailyAmount + allowanceAmount + overtimeAmount
+            amount: dailyAmount + allowanceAmount + overtimeAmount + overtimeMealAmount
         });
     }
 
@@ -579,8 +630,9 @@ function reportTotals(rows) {
         overnight_amount: acc.overnight_amount + money(row.overnight_amount),
         daily_amount: acc.daily_amount + money(row.daily_amount),
         overtime_amount: acc.overtime_amount + money(row.overtime_amount),
+        overtime_meal_amount: acc.overtime_meal_amount + money(row.overtime_meal_amount),
         amount: acc.amount + money(row.amount)
-    }), { records: 0, people: new Set(), rit: 0, subuh: 0, overnight: 0, subuh_amount: 0, ritase_amount: 0, overnight_amount: 0, daily_amount: 0, overtime_amount: 0, amount: 0 });
+    }), { records: 0, people: new Set(), rit: 0, subuh: 0, overnight: 0, subuh_amount: 0, ritase_amount: 0, overnight_amount: 0, daily_amount: 0, overtime_amount: 0, overtime_meal_amount: 0, amount: 0 });
 }
 
 // Get driver activities (with filters)
@@ -609,6 +661,7 @@ router.get('/report', authenticateToken, canManageDriverActivities, async (req, 
                 overnight: totals.overnight,
                 daily_amount: totals.daily_amount,
                 overtime_amount: totals.overtime_amount,
+                overtime_meal_amount: totals.overtime_meal_amount,
                 amount: totals.amount
             }
         });
@@ -963,6 +1016,7 @@ function reportSortValue(row, key) {
     if (key === 'ritase_amount') return money(row.ritase_amount);
     if (key === 'overnight_amount') return money(row.overnight_amount);
     if (key === 'overtime_amount') return money(row.overtime_amount);
+    if (key === 'overtime_meal_amount') return money(row.overtime_meal_amount);
     if (key === 'amount') return money(row.amount);
     if (key === 'notes') return reportNote(row).toLowerCase();
     return activityDateYmd(row.activity_date);
@@ -971,7 +1025,7 @@ function reportSortValue(row, key) {
 function sortReportRows(rows, query = {}) {
     const allowed = new Set([
         'activity_date', 'user_name', 'division', 'vehicle', 'daily_amount', 'subuh_amount',
-        'rit_count', 'ritase_amount', 'overnight_amount', 'overtime_amount', 'amount', 'notes'
+        'rit_count', 'ritase_amount', 'overnight_amount', 'overtime_amount', 'overtime_meal_amount', 'amount', 'notes'
     ]);
     const key = allowed.has(String(query.sort_by || '')) ? String(query.sort_by) : 'activity_date';
     const dir = String(query.sort_dir || 'asc').toLowerCase() === 'desc' ? -1 : 1;
@@ -1003,6 +1057,7 @@ router.get('/export/report/pdf', authenticateToken, canManageDriverActivities, a
     try {
         const rows = sortReportRows(await enrichReportRows(await fetchReportRows(req.query)), req.query);
         const totals = reportTotals(rows);
+        const driverFeaturesOn = await isDriverVehicleEnabled();
         const doc = new PDFDocument({ margin: 30, size: 'A4', layout: 'landscape' });
         const filename = `laporan-aktivitas-naker-${req.query.start_date || 'awal'}-${req.query.end_date || 'akhir'}.pdf`;
 
@@ -1014,7 +1069,7 @@ router.get('/export/report/pdf', authenticateToken, canManageDriverActivities, a
         doc.fontSize(10).text(reportFilterLabel(req.query), { align: 'center' });
         doc.moveDown(0.8);
 
-        const cols = [
+        const cols = driverFeaturesOn ? [
             { label: 'Tanggal', x: 30, w: 58 },
             { label: 'Nama', x: 88, w: 86 },
             { label: 'Peran', x: 174, w: 36 },
@@ -1024,9 +1079,20 @@ router.get('/export/report/pdf', authenticateToken, canManageDriverActivities, a
             { label: 'RIT', x: 378, w: 24 },
             { label: 'Ritase', x: 402, w: 56 },
             { label: 'Inap', x: 458, w: 56 },
-            { label: 'Lembur', x: 514, w: 62 },
-            { label: 'Nominal', x: 576, w: 68 },
-            { label: 'Keterangan', x: 644, w: 136 }
+            { label: 'Lembur', x: 514, w: 58 },
+            { label: 'Makan Lembur', x: 572, w: 62 },
+            { label: 'Nominal', x: 634, w: 64 },
+            { label: 'Keterangan', x: 698, w: 102 }
+        ] : [
+            { label: 'Tanggal', x: 30, w: 70 },
+            { label: 'Nama', x: 100, w: 120 },
+            { label: 'Peran', x: 220, w: 70 },
+            { label: 'Kendaraan', x: 290, w: 70 },
+            { label: 'Upah', x: 360, w: 80 },
+            { label: 'Lembur', x: 440, w: 80 },
+            { label: 'Makan Lembur', x: 520, w: 80 },
+            { label: 'Nominal', x: 600, w: 80 },
+            { label: 'Keterangan', x: 680, w: 120 }
         ];
 
         let y = doc.y;
@@ -1047,13 +1113,21 @@ router.get('/export/report/pdf', authenticateToken, canManageDriverActivities, a
             doc.text(reportDivisionLabel(row), cols[2].x, y, { width: cols[2].w });
             doc.text(row.vehicle_type_name || row.driver_default_vehicle_name || '-', cols[3].x, y, { width: cols[3].w });
             doc.text(formatCurrency(row.daily_amount), cols[4].x, y, { width: cols[4].w });
-            doc.text(formatCurrency(row.subuh_amount), cols[5].x, y, { width: cols[5].w });
-            doc.text(String(row.rit_count || 0), cols[6].x, y, { width: cols[6].w });
-            doc.text(formatCurrency(row.ritase_amount), cols[7].x, y, { width: cols[7].w });
-            doc.text(formatCurrency(row.overnight_amount), cols[8].x, y, { width: cols[8].w });
-            doc.text(formatCurrency(row.overtime_amount), cols[9].x, y, { width: cols[9].w });
-            doc.text(formatCurrency(row.amount), cols[10].x, y, { width: cols[10].w });
-            doc.text(reportNote(row), cols[11].x, y, { width: cols[11].w });
+            if (driverFeaturesOn) {
+                doc.text(formatCurrency(row.subuh_amount), cols[5].x, y, { width: cols[5].w });
+                doc.text(String(row.rit_count || 0), cols[6].x, y, { width: cols[6].w });
+                doc.text(formatCurrency(row.ritase_amount), cols[7].x, y, { width: cols[7].w });
+                doc.text(formatCurrency(row.overnight_amount), cols[8].x, y, { width: cols[8].w });
+                doc.text(formatCurrency(row.overtime_amount), cols[9].x, y, { width: cols[9].w });
+                doc.text(formatCurrency(row.overtime_meal_amount), cols[10].x, y, { width: cols[10].w });
+                doc.text(formatCurrency(visibleReportAmount(row, true)), cols[11].x, y, { width: cols[11].w });
+                doc.text(reportNote(row), cols[12].x, y, { width: cols[12].w });
+            } else {
+                doc.text(formatCurrency(row.overtime_amount), cols[5].x, y, { width: cols[5].w });
+                doc.text(formatCurrency(row.overtime_meal_amount), cols[6].x, y, { width: cols[6].w });
+                doc.text(formatCurrency(visibleReportAmount(row, false)), cols[7].x, y, { width: cols[7].w });
+                doc.text(reportNote(row), cols[8].x, y, { width: cols[8].w });
+            }
             y += 16;
         });
 
@@ -1061,13 +1135,21 @@ router.get('/export/report/pdf', authenticateToken, canManageDriverActivities, a
         doc.moveTo(30, y).lineTo(800, y).stroke();
         y += 8;
         doc.font('Helvetica-Bold').fontSize(8);
-        doc.text(`TOTAL  ${totals.records} catatan  ·  RIT ${totals.rit}`, 30, y);
+        const visibleTotal = rows.reduce((sum, row) => sum + visibleReportAmount(row, driverFeaturesOn), 0);
+        doc.text(driverFeaturesOn ? `TOTAL  ${totals.records} catatan  ·  RIT ${totals.rit}` : `TOTAL  ${totals.records} catatan`, 30, y);
         doc.text(formatCurrency(totals.daily_amount), cols[4].x, y, { width: cols[4].w });
-        doc.text(formatCurrency(totals.subuh_amount), cols[5].x, y, { width: cols[5].w });
-        doc.text(formatCurrency(totals.ritase_amount), cols[7].x, y, { width: cols[7].w });
-        doc.text(formatCurrency(totals.overnight_amount), cols[8].x, y, { width: cols[8].w });
-        doc.text(formatCurrency(totals.overtime_amount), cols[9].x, y, { width: cols[9].w });
-        doc.text(formatCurrency(totals.amount), cols[10].x, y, { width: cols[10].w });
+        if (driverFeaturesOn) {
+            doc.text(formatCurrency(totals.subuh_amount), cols[5].x, y, { width: cols[5].w });
+            doc.text(formatCurrency(totals.ritase_amount), cols[7].x, y, { width: cols[7].w });
+            doc.text(formatCurrency(totals.overnight_amount), cols[8].x, y, { width: cols[8].w });
+            doc.text(formatCurrency(totals.overtime_amount), cols[9].x, y, { width: cols[9].w });
+            doc.text(formatCurrency(totals.overtime_meal_amount), cols[10].x, y, { width: cols[10].w });
+            doc.text(formatCurrency(visibleTotal), cols[11].x, y, { width: cols[11].w });
+        } else {
+            doc.text(formatCurrency(totals.overtime_amount), cols[5].x, y, { width: cols[5].w });
+            doc.text(formatCurrency(totals.overtime_meal_amount), cols[6].x, y, { width: cols[6].w });
+            doc.text(formatCurrency(visibleTotal), cols[7].x, y, { width: cols[7].w });
+        }
         doc.end();
     } catch (error) {
         if (error.status === 400) return res.status(400).json({ error: error.message });
@@ -1080,26 +1162,31 @@ router.get('/export/report/excel', authenticateToken, canManageDriverActivities,
     try {
         const rows = sortReportRows(await enrichReportRows(await fetchReportRows(req.query)), req.query);
         const totals = reportTotals(rows);
+        const driverFeaturesOn = await isDriverVehicleEnabled();
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Aktivitas Naker');
+        const lastCol = driverFeaturesOn ? 'O' : 'K';
 
-        worksheet.mergeCells('A1:N1');
+        worksheet.mergeCells(`A1:${lastCol}1`);
         worksheet.getCell('A1').value = 'LAPORAN AKTIVITAS NAKER';
         worksheet.getCell('A1').font = { bold: true, size: 14 };
         worksheet.getCell('A1').alignment = { horizontal: 'center' };
-        worksheet.mergeCells('A2:N2');
+        worksheet.mergeCells(`A2:${lastCol}2`);
         worksheet.getCell('A2').value = reportFilterLabel(req.query);
         worksheet.getCell('A2').alignment = { horizontal: 'center' };
 
-        worksheet.getRow(4).values = [
+        worksheet.getRow(4).values = driverFeaturesOn ? [
             'No', 'Tanggal', 'ID', 'Nama', 'Peran', 'Kendaraan',
-            'Upah', 'Jalan Subuh', 'RIT', 'Ritase', 'Menginap', 'Lembur', 'Nominal', 'Keterangan'
+            'Upah', 'Jalan Subuh', 'RIT', 'Ritase', 'Menginap', 'Lembur', 'Uang Makan Lembur', 'Nominal', 'Keterangan'
+        ] : [
+            'No', 'Tanggal', 'ID', 'Nama', 'Peran', 'Kendaraan',
+            'Upah', 'Lembur', 'Uang Makan Lembur', 'Nominal', 'Keterangan'
         ];
         worksheet.getRow(4).font = { bold: true, color: { argb: 'FFFFFFFF' } };
         worksheet.getRow(4).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
 
         rows.forEach((row, index) => {
-            worksheet.addRow([
+            worksheet.addRow(driverFeaturesOn ? [
                 index + 1,
                 activityDateYmd(row.activity_date),
                 row.employee_id || '-',
@@ -1112,27 +1199,45 @@ router.get('/export/report/excel', authenticateToken, canManageDriverActivities,
                 money(row.ritase_amount),
                 money(row.overnight_amount),
                 money(row.overtime_amount),
-                money(row.amount),
+                money(row.overtime_meal_amount),
+                visibleReportAmount(row, true),
+                reportNote(row)
+            ] : [
+                index + 1,
+                activityDateYmd(row.activity_date),
+                row.employee_id || '-',
+                row.user_name || '-',
+                reportDivisionLabel(row),
+                row.vehicle_type_name || row.driver_default_vehicle_name || '-',
+                money(row.daily_amount),
+                money(row.overtime_amount),
+                money(row.overtime_meal_amount),
+                visibleReportAmount(row, false),
                 reportNote(row)
             ]);
         });
 
-        const totalRow = worksheet.addRow([
+        const visibleTotal = rows.reduce((sum, row) => sum + visibleReportAmount(row, driverFeaturesOn), 0);
+        const totalRow = worksheet.addRow(driverFeaturesOn ? [
             '', '', '', 'TOTAL', '', '',
-            totals.daily_amount, totals.subuh_amount, totals.rit, totals.ritase_amount, totals.overnight_amount, totals.overtime_amount, totals.amount, ''
+            totals.daily_amount, totals.subuh_amount, totals.rit, totals.ritase_amount, totals.overnight_amount, totals.overtime_amount, totals.overtime_meal_amount, visibleTotal, ''
+        ] : [
+            '', '', '', 'TOTAL', '', '',
+            totals.daily_amount, totals.overtime_amount, totals.overtime_meal_amount, visibleTotal, ''
         ]);
         totalRow.font = { bold: true };
 
-        worksheet.columns = [
+        worksheet.columns = driverFeaturesOn ? [
             { width: 5 }, { width: 14 }, { width: 14 }, { width: 24 }, { width: 10 }, { width: 14 },
-            { width: 14 }, { width: 12 }, { width: 8 }, { width: 12 }, { width: 12 }, { width: 14 }, { width: 16 }, { width: 28 }
+            { width: 14 }, { width: 12 }, { width: 8 }, { width: 12 }, { width: 12 }, { width: 14 }, { width: 18 }, { width: 16 }, { width: 28 }
+        ] : [
+            { width: 5 }, { width: 14 }, { width: 14 }, { width: 24 }, { width: 10 }, { width: 14 },
+            { width: 14 }, { width: 14 }, { width: 18 }, { width: 16 }, { width: 28 }
         ];
-        worksheet.getColumn(7).numFmt = '#,##0';
-        worksheet.getColumn(8).numFmt = '#,##0';
-        worksheet.getColumn(10).numFmt = '#,##0';
-        worksheet.getColumn(11).numFmt = '#,##0';
-        worksheet.getColumn(12).numFmt = '#,##0';
-        worksheet.getColumn(13).numFmt = '#,##0';
+        const moneyColumns = driverFeaturesOn ? [7, 8, 10, 11, 12, 13, 14] : [7, 8, 9, 10];
+        moneyColumns.forEach((index) => {
+            worksheet.getColumn(index).numFmt = '#,##0';
+        });
 
         const filename = `laporan-aktivitas-naker-${req.query.start_date || 'awal'}-${req.query.end_date || 'akhir'}.xlsx`;
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

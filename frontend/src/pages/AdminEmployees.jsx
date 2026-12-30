@@ -1,8 +1,10 @@
 import Icon from '../components/Icon';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { employeesAPI, authAPI, departmentsAPI, positionsAPI, locationsAPI, settingsAPI, vehicleTypesAPI, organizationAPI, employmentStatusesAPI, divisionsAPI, driverSalaryRatesAPI } from '../utils/api';
 import { AVAILABLE_EMPLOYEE_COLUMNS, DEFAULT_VISIBLE_COLUMNS, STORAGE_KEY_EMPLOYEE_COLUMNS, getInitialVisibleColumns } from '../utils/employeeColumns';
+import { formatMoneyInput, moneyNumber, parseMoneyInput } from '../utils/money';
 import jsPDF from 'jspdf';
 
 function sameSalaryText(left, right) {
@@ -49,6 +51,14 @@ function employmentStatusLabel(value) {
     return LEGACY_STATUS_LABELS[value] || value;
 }
 
+function genderInitial(value) {
+    const text = String(value || '').trim().toLowerCase();
+    if (!text) return '-';
+    if (text.startsWith('l') || text.includes('laki')) return 'L';
+    if (text.startsWith('p') || text.startsWith('w') || text.includes('perempuan') || text.includes('wanita')) return 'P';
+    return '-';
+}
+
 const DOC_TYPES = [
     { value: 'KTP', label: 'KTP (Kartu Tanda Penduduk)' },
     { value: 'KK', label: 'Kartu Keluarga' },
@@ -64,6 +74,7 @@ const DOC_TYPES = [
 
 export default function AdminEmployees() {
     const { user, hasPermission } = useAuth();
+    const { driverVehicleEnabled, visitTrackingEnabled } = useSettings();
 
     // Tab yang diizinkan untuk role user saat ini
     const visibleTabs = useMemo(() => {
@@ -133,6 +144,7 @@ export default function AdminEmployees() {
         basic_salary: 0, use_salary_list: false, salary_type: 'monthly', transport_allowance: 0, meal_allowance: 0, appreciation_allowance: 0,
         transport_allowance_period: 'monthly', meal_allowance_period: 'monthly', appreciation_allowance_period: 'monthly',
         overtime_rate: 50000,
+        overtime_meal_allowance: 20000,
         is_driver: false, driver_role: 'supir', is_collector: false, is_sales: false, use_tracking: false, receives_tuang: true, driver_subuh_allowance: 0, driver_rit_allowance: 0, driver_inap_allowance: 0, driver_ritase_allowance: 0,
         vehicle_type_id: '', tax_status: 'TK/0', emergency_contact_name: '', emergency_contact_phone: '',
         location_ids: [],
@@ -206,9 +218,7 @@ export default function AdminEmployees() {
     async function handleSaveColumns() {
         setSavingColumns(true);
         try {
-            const colsToSave = [...tempColumns];
-            if (!colsToSave.includes('name')) colsToSave.push('name');
-            if (!colsToSave.includes('actions')) colsToSave.push('actions');
+            const colsToSave = getInitialVisibleColumns(tempColumns);
 
             setVisibleColumns(colsToSave);
             try {
@@ -242,7 +252,12 @@ export default function AdminEmployees() {
             const statuses = await employmentStatusesAPI.getAll();
             const divs = await divisionsAPI.getAll();
             const loc = await locationsAPI.getAll();
-            const vts = await vehicleTypesAPI.getAll();
+            let vts = [];
+            try {
+                vts = await vehicleTypesAPI.getAll();
+            } catch (e) {
+                vts = [];
+            }
             setMasterDepartments(depts);
             setMasterPositions(pos);
             setMasterEmploymentStatuses(statuses);
@@ -318,6 +333,7 @@ export default function AdminEmployees() {
                 meal_allowance_period: d.meal_allowance_period || 'monthly',
                 appreciation_allowance_period: d.appreciation_allowance_period || 'monthly',
                 overtime_rate: d.overtime_rate || 50000,
+                overtime_meal_allowance: d.overtime_meal_allowance ?? 20000,
                 is_driver: d.is_driver || false,
                 driver_role: d.driver_role === 'kenek' || (!d.driver_role && /kenek/i.test(d.position || '')) ? 'kenek' : 'supir',
                 is_collector: d.is_collector || false,
@@ -385,12 +401,12 @@ export default function AdminEmployees() {
                 payload.supervisor_id = null;
             }
             const moneyFields = [
-                'basic_salary', 'transport_allowance', 'meal_allowance', 'appreciation_allowance', 'overtime_rate',
+                'basic_salary', 'transport_allowance', 'meal_allowance', 'appreciation_allowance', 'overtime_rate', 'overtime_meal_allowance',
                 'driver_subuh_allowance', 'driver_rit_allowance', 'driver_inap_allowance',
                 'driver_ritase_allowance'
             ];
             moneyFields.forEach(f => {
-                payload[f] = payload[f] === '' || payload[f] == null ? 0 : parseFloat(payload[f]) || 0;
+                payload[f] = payload[f] === '' || payload[f] == null ? 0 : moneyNumber(payload[f]);
             });
             rateFields.forEach(f => {
                 if (payload[f] !== '' && payload[f] != null) {
@@ -553,12 +569,6 @@ export default function AdminEmployees() {
         }
     }
 
-    function parseMoneyInput(raw) {
-        if (raw === '') return '';
-        const n = parseFloat(raw);
-        return Number.isNaN(n) ? '' : n;
-    }
-
     function updateMoneyField(field, raw) {
         updateField(field, parseMoneyInput(raw));
     }
@@ -568,16 +578,15 @@ export default function AdminEmployees() {
             updateField(field, 0);
             return;
         }
-        const n = parseFloat(raw);
-        updateField(field, Number.isNaN(n) ? 0 : n);
+        updateField(field, moneyNumber(raw));
     }
 
     function moneyInputProps(field) {
         return {
             className: 'form-input',
-            type: 'number',
-            min: '0',
-            value: formData[field] ?? '',
+            type: 'text',
+            inputMode: 'decimal',
+            value: formatMoneyInput(formData[field]),
             onChange: e => updateMoneyField(field, e.target.value),
             onBlur: e => commitMoneyField(field, e.target.value),
             onFocus: e => e.target.select()
@@ -649,7 +658,7 @@ export default function AdminEmployees() {
                 let bVal = b[sortConfig.key];
 
                 // Handle numeric fields
-                if (['basic_salary', 'appreciation_allowance', 'transport_allowance', 'meal_allowance'].includes(sortConfig.key)) {
+                if (['basic_salary', 'appreciation_allowance', 'transport_allowance', 'meal_allowance', 'overtime_meal_allowance'].includes(sortConfig.key)) {
                     aVal = parseFloat(aVal) || 0;
                     bVal = parseFloat(bVal) || 0;
                 } else {
@@ -719,22 +728,15 @@ export default function AdminEmployees() {
             const row = { 'No': i + 1 };
             if (visibleColumns.includes('employee_id')) row['ID Karyawan'] = emp.employee_id;
             if (visibleColumns.includes('name')) row['Nama'] = emp.name;
-            if (visibleColumns.includes('division')) row['Divisi'] = emp.division || '-';
             if (visibleColumns.includes('department')) row['Departemen'] = emp.department || '-';
-            if (visibleColumns.includes('position')) row['Jabatan'] = emp.position || '-';
             if (visibleColumns.includes('employment_status')) row['Status Karyawan'] = employmentStatusLabel(emp.employment_status);
-            if (visibleColumns.includes('basic_salary')) row['Gaji Pokok'] = parseFloat(emp.basic_salary) || 0;
-            if (visibleColumns.includes('appreciation_allowance')) row['Tunjangan Apresiasi'] = parseFloat(emp.appreciation_allowance) || 0;
-            if (visibleColumns.includes('transport_allowance')) row['Tunjangan Transport'] = parseFloat(emp.transport_allowance) || 0;
-            if (visibleColumns.includes('meal_allowance')) row['Tunjangan Makan'] = parseFloat(emp.meal_allowance) || 0;
             if (visibleColumns.includes('salary_type')) row['Tipe Gaji'] = emp.salary_type === 'daily' ? 'Harian' : emp.salary_type === 'weekly' ? 'Mingguan' : 'Bulanan';
             if (visibleColumns.includes('receives_tuang')) row['Tuang'] = emp.receives_tuang !== false ? 'Dapat' : 'Tidak';
             if (visibleColumns.includes('phone')) row['No. Telepon'] = emp.phone || '-';
-            if (visibleColumns.includes('nik')) row['NIK'] = emp.nik || '-';
             if (visibleColumns.includes('join_date')) row['Tanggal Masuk'] = emp.join_date ? emp.join_date.split('T')[0] : '-';
             if (visibleColumns.includes('contract_start_date')) row['Tgl Mulai Kontrak'] = emp.contract_start_date ? emp.contract_start_date.split('T')[0] : '-';
             if (visibleColumns.includes('contract_end_date')) row['Tgl Habis Kontrak'] = emp.contract_end_date ? emp.contract_end_date.split('T')[0] : '-';
-            if (visibleColumns.includes('gender')) row['Jenis Kelamin'] = emp.gender || '-';
+            if (visibleColumns.includes('gender')) row['Jenis Kelamin'] = genderInitial(emp.gender);
             return row;
         });
 
@@ -805,18 +807,11 @@ export default function AdminEmployees() {
         const pdfHeaders = ['No'];
         if (visibleColumns.includes('employee_id')) pdfHeaders.push('ID Karyawan');
         if (visibleColumns.includes('name')) pdfHeaders.push('Nama');
-        if (visibleColumns.includes('division')) pdfHeaders.push('Divisi');
         if (visibleColumns.includes('department')) pdfHeaders.push('Departemen');
-        if (visibleColumns.includes('position')) pdfHeaders.push('Jabatan');
         if (visibleColumns.includes('employment_status')) pdfHeaders.push('Status');
-        if (visibleColumns.includes('basic_salary')) pdfHeaders.push('Gaji Pokok');
-        if (visibleColumns.includes('appreciation_allowance')) pdfHeaders.push('Tunj. Apresiasi');
-        if (visibleColumns.includes('transport_allowance')) pdfHeaders.push('Tunj. Transport');
-        if (visibleColumns.includes('meal_allowance')) pdfHeaders.push('Tunj. Makan');
         if (visibleColumns.includes('salary_type')) pdfHeaders.push('Tipe');
         if (visibleColumns.includes('receives_tuang')) pdfHeaders.push('Tuang');
         if (visibleColumns.includes('phone')) pdfHeaders.push('Telepon');
-        if (visibleColumns.includes('nik')) pdfHeaders.push('NIK');
         if (visibleColumns.includes('join_date')) pdfHeaders.push('Tgl Masuk');
         if (visibleColumns.includes('contract_start_date')) pdfHeaders.push('Mulai Kontrak');
         if (visibleColumns.includes('contract_end_date')) pdfHeaders.push('Habis Kontrak');
@@ -826,22 +821,15 @@ export default function AdminEmployees() {
             const row = [i + 1];
             if (visibleColumns.includes('employee_id')) row.push(emp.employee_id);
             if (visibleColumns.includes('name')) row.push(emp.name);
-            if (visibleColumns.includes('division')) row.push(emp.division || '-');
             if (visibleColumns.includes('department')) row.push(emp.department || '-');
-            if (visibleColumns.includes('position')) row.push(emp.position || '-');
             if (visibleColumns.includes('employment_status')) row.push(employmentStatusLabel(emp.employment_status));
-            if (visibleColumns.includes('basic_salary')) row.push(formatCurrency(emp.basic_salary));
-            if (visibleColumns.includes('appreciation_allowance')) row.push(formatCurrency(emp.appreciation_allowance));
-            if (visibleColumns.includes('transport_allowance')) row.push(formatCurrency(emp.transport_allowance));
-            if (visibleColumns.includes('meal_allowance')) row.push(formatCurrency(emp.meal_allowance));
             if (visibleColumns.includes('salary_type')) row.push(emp.salary_type === 'daily' ? 'Harian' : emp.salary_type === 'weekly' ? 'Mingguan' : 'Bulanan');
             if (visibleColumns.includes('receives_tuang')) row.push(emp.receives_tuang !== false ? 'Ya' : 'Tidak');
             if (visibleColumns.includes('phone')) row.push(emp.phone || '-');
-            if (visibleColumns.includes('nik')) row.push(emp.nik || '-');
             if (visibleColumns.includes('join_date')) row.push(emp.join_date ? new Date(emp.join_date).toLocaleDateString('id-ID') : '-');
             if (visibleColumns.includes('contract_start_date')) row.push(emp.contract_start_date ? new Date(emp.contract_start_date).toLocaleDateString('id-ID') : '-');
             if (visibleColumns.includes('contract_end_date')) row.push(emp.contract_end_date ? new Date(emp.contract_end_date).toLocaleDateString('id-ID') : '-');
-            if (visibleColumns.includes('gender')) row.push(emp.gender || '-');
+            if (visibleColumns.includes('gender')) row.push(genderInitial(emp.gender));
             return row;
         });
 
@@ -867,18 +855,11 @@ export default function AdminEmployees() {
         const printHeaders = ['<th class="text-center">No</th>'];
         if (visibleColumns.includes('employee_id')) printHeaders.push('<th>ID Karyawan</th>');
         if (visibleColumns.includes('name')) printHeaders.push('<th>Nama</th>');
-        if (visibleColumns.includes('division')) printHeaders.push('<th>Divisi</th>');
         if (visibleColumns.includes('department')) printHeaders.push('<th>Departemen</th>');
-        if (visibleColumns.includes('position')) printHeaders.push('<th>Jabatan</th>');
         if (visibleColumns.includes('employment_status')) printHeaders.push('<th>Status</th>');
-        if (visibleColumns.includes('basic_salary')) printHeaders.push('<th class="text-right">Gaji Pokok</th>');
-        if (visibleColumns.includes('appreciation_allowance')) printHeaders.push('<th class="text-right">Tunj. Apresiasi</th>');
-        if (visibleColumns.includes('transport_allowance')) printHeaders.push('<th class="text-right">Tunj. Transport</th>');
-        if (visibleColumns.includes('meal_allowance')) printHeaders.push('<th class="text-right">Tunj. Makan</th>');
         if (visibleColumns.includes('salary_type')) printHeaders.push('<th class="text-center">Tipe</th>');
         if (visibleColumns.includes('receives_tuang')) printHeaders.push('<th class="text-center">Tuang</th>');
         if (visibleColumns.includes('phone')) printHeaders.push('<th>Telepon</th>');
-        if (visibleColumns.includes('nik')) printHeaders.push('<th>NIK</th>');
         if (visibleColumns.includes('join_date')) printHeaders.push('<th>Tgl Masuk</th>');
         if (visibleColumns.includes('contract_start_date')) printHeaders.push('<th>Mulai Kontrak</th>');
         if (visibleColumns.includes('contract_end_date')) printHeaders.push('<th>Habis Kontrak</th>');
@@ -888,22 +869,15 @@ export default function AdminEmployees() {
             const cols = [`<td class="text-center">${i + 1}</td>`];
             if (visibleColumns.includes('employee_id')) cols.push(`<td>${emp.employee_id}</td>`);
             if (visibleColumns.includes('name')) cols.push(`<td>${emp.name}</td>`);
-            if (visibleColumns.includes('division')) cols.push(`<td>${emp.division || '-'}</td>`);
             if (visibleColumns.includes('department')) cols.push(`<td>${emp.department || '-'}</td>`);
-            if (visibleColumns.includes('position')) cols.push(`<td>${emp.position || '-'}</td>`);
             if (visibleColumns.includes('employment_status')) cols.push(`<td>${employmentStatusLabel(emp.employment_status)}</td>`);
-            if (visibleColumns.includes('basic_salary')) cols.push(`<td class="text-right">${formatCurrency(emp.basic_salary)}</td>`);
-            if (visibleColumns.includes('appreciation_allowance')) cols.push(`<td class="text-right">${formatCurrency(emp.appreciation_allowance)}</td>`);
-            if (visibleColumns.includes('transport_allowance')) cols.push(`<td class="text-right">${formatCurrency(emp.transport_allowance)}</td>`);
-            if (visibleColumns.includes('meal_allowance')) cols.push(`<td class="text-right">${formatCurrency(emp.meal_allowance)}</td>`);
             if (visibleColumns.includes('salary_type')) cols.push(`<td class="text-center"><span class="badge ${emp.salary_type === 'daily' ? 'badge-info' : emp.salary_type === 'weekly' ? 'badge-warning' : 'badge-success'}">${emp.salary_type === 'daily' ? 'Harian' : emp.salary_type === 'weekly' ? 'Mingguan' : 'Bulanan'}</span></td>`);
             if (visibleColumns.includes('receives_tuang')) cols.push(`<td class="text-center">${emp.receives_tuang !== false ? 'Ya' : 'Tidak'}</td>`);
             if (visibleColumns.includes('phone')) cols.push(`<td>${emp.phone || '-'}</td>`);
-            if (visibleColumns.includes('nik')) cols.push(`<td>${emp.nik || '-'}</td>`);
             if (visibleColumns.includes('join_date')) cols.push(`<td>${emp.join_date ? new Date(emp.join_date).toLocaleDateString('id-ID') : '-'}</td>`);
             if (visibleColumns.includes('contract_start_date')) cols.push(`<td>${emp.contract_start_date ? new Date(emp.contract_start_date).toLocaleDateString('id-ID') : '-'}</td>`);
             if (visibleColumns.includes('contract_end_date')) cols.push(`<td>${emp.contract_end_date ? new Date(emp.contract_end_date).toLocaleDateString('id-ID') : '-'}</td>`);
-            if (visibleColumns.includes('gender')) cols.push(`<td>${emp.gender || '-'}</td>`);
+            if (visibleColumns.includes('gender')) cols.push(`<td>${genderInitial(emp.gender)}</td>`);
             return `<tr>${cols.join('')}</tr>`;
         }).join('');
 
@@ -1163,44 +1137,14 @@ export default function AdminEmployees() {
                                             Nama <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'name' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('name')}</span>
                                         </th>
                                     )}
-                                    {visibleColumns.includes('division') && (
-                                        <th onClick={() => handleSort('division')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Divisi <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'division' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('division')}</span>
-                                        </th>
-                                    )}
                                     {visibleColumns.includes('department') && (
                                         <th onClick={() => handleSort('department')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
                                             Departemen <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'department' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('department')}</span>
                                         </th>
                                     )}
-                                    {visibleColumns.includes('position') && (
-                                        <th onClick={() => handleSort('position')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Jabatan <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'position' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('position')}</span>
-                                        </th>
-                                    )}
                                     {visibleColumns.includes('employment_status') && (
                                         <th onClick={() => handleSort('employment_status')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
                                             Status <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'employment_status' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('employment_status')}</span>
-                                        </th>
-                                    )}
-                                    {visibleColumns.includes('basic_salary') && (
-                                        <th onClick={() => handleSort('basic_salary')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Gaji Pokok <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'basic_salary' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('basic_salary')}</span>
-                                        </th>
-                                    )}
-                                    {visibleColumns.includes('appreciation_allowance') && (
-                                        <th onClick={() => handleSort('appreciation_allowance')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Tunjangan Apresiasi <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'appreciation_allowance' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('appreciation_allowance')}</span>
-                                        </th>
-                                    )}
-                                    {visibleColumns.includes('transport_allowance') && (
-                                        <th onClick={() => handleSort('transport_allowance')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Tunj. Transport <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'transport_allowance' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('transport_allowance')}</span>
-                                        </th>
-                                    )}
-                                    {visibleColumns.includes('meal_allowance') && (
-                                        <th onClick={() => handleSort('meal_allowance')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                                            Tunj. Makan <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'meal_allowance' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('meal_allowance')}</span>
                                         </th>
                                     )}
                                     {visibleColumns.includes('salary_type') && (
@@ -1213,9 +1157,6 @@ export default function AdminEmployees() {
                                     )}
                                     {visibleColumns.includes('phone') && (
                                         <th style={{ whiteSpace: 'nowrap' }}>No. Telepon</th>
-                                    )}
-                                    {visibleColumns.includes('nik') && (
-                                        <th style={{ whiteSpace: 'nowrap' }}>NIK</th>
                                     )}
                                     {visibleColumns.includes('join_date') && (
                                         <th onClick={() => handleSort('join_date')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
@@ -1233,11 +1174,11 @@ export default function AdminEmployees() {
                                         </th>
                                     )}
                                     {visibleColumns.includes('gender') && (
-                                        <th onClick={() => handleSort('gender')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
+                                        <th onClick={() => handleSort('gender')} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', textAlign: 'center' }}>
                                             Gender <span style={{ fontSize: '0.7rem', opacity: sortConfig.key === 'gender' ? 1 : 0.35, marginLeft: 4 }}>{getSortIcon('gender')}</span>
                                         </th>
                                     )}
-                                    {visibleColumns.includes('actions') && <th>Aksi</th>}
+                                    {visibleColumns.includes('actions') && <th style={{ textAlign: 'right' }}>Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -1278,18 +1219,8 @@ export default function AdminEmployees() {
                                                 )}
                                             </td>
                                         )}
-                                        {visibleColumns.includes('division') && <td>{emp.division || '-'}</td>}
                                         {visibleColumns.includes('department') && <td>{emp.department || '-'}</td>}
-                                        {visibleColumns.includes('position') && <td>{emp.position || '-'}</td>}
                                         {visibleColumns.includes('employment_status') && <td>{employmentStatusLabel(emp.employment_status)}</td>}
-                                        {visibleColumns.includes('basic_salary') && <td>{formatCurrency(emp.basic_salary)}</td>}
-                                        {visibleColumns.includes('appreciation_allowance') && (
-                                            <td style={{ fontWeight: 600, color: 'var(--primary, #7f1d1d)' }}>
-                                                {formatCurrency(emp.appreciation_allowance)}
-                                            </td>
-                                        )}
-                                        {visibleColumns.includes('transport_allowance') && <td>{formatCurrency(emp.transport_allowance)}</td>}
-                                        {visibleColumns.includes('meal_allowance') && <td>{formatCurrency(emp.meal_allowance)}</td>}
                                         {visibleColumns.includes('salary_type') && (
                                             <td>
                                                 <span className={`badge ${emp.salary_type === 'daily' ? 'badge-info' : emp.salary_type === 'weekly' ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: '0.7rem' }}>
@@ -1309,7 +1240,6 @@ export default function AdminEmployees() {
                                             </td>
                                         )}
                                         {visibleColumns.includes('phone') && <td>{emp.phone || '-'}</td>}
-                                        {visibleColumns.includes('nik') && <td>{emp.nik || '-'}</td>}
                                         {visibleColumns.includes('join_date') && <td>{emp.join_date ? new Date(emp.join_date).toLocaleDateString('id-ID') : '-'}</td>}
                                         {visibleColumns.includes('contract_start_date') && <td>{emp.contract_start_date ? new Date(emp.contract_start_date).toLocaleDateString('id-ID') : '-'}</td>}
                                         {visibleColumns.includes('contract_end_date') && (
@@ -1321,10 +1251,10 @@ export default function AdminEmployees() {
                                                 ) : '-'}
                                             </td>
                                         )}
-                                        {visibleColumns.includes('gender') && <td>{emp.gender || '-'}</td>}
+                                        {visibleColumns.includes('gender') && <td style={{ textAlign: 'center' }}>{genderInitial(emp.gender)}</td>}
                                         {visibleColumns.includes('actions') && (
-                                            <td>
-                                                <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                            <td style={{ textAlign: 'right' }}>
+                                                <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                                     <button className="btn btn-primary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.78rem' }} onClick={() => openDetail(emp)}>
                                                         <Icon name="FileText" size={16} inline /> Detail
                                                     </button>
@@ -1840,6 +1770,7 @@ export default function AdminEmployees() {
                                             <label className="form-label">
                                                 {formData.salary_type === 'daily' ? 'Gaji per Hari (Rp)' : formData.salary_type === 'weekly' ? 'Gaji per Minggu (Rp)' : 'Gaji per Bulan (Rp)'}
                                             </label>
+                                            {driverVehicleEnabled && (
                                             <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.45rem', fontSize: '0.82rem', fontWeight: 600 }}>
                                                 <input
                                                     type="checkbox"
@@ -1848,12 +1779,13 @@ export default function AdminEmployees() {
                                                 />
                                                 Ambil dari Daftar Gaji
                                             </label>
+                                            )}
                                             <input
                                                 {...moneyInputProps('basic_salary')}
-                                                disabled={!!formData.use_salary_list}
-                                                readOnly={!!formData.use_salary_list}
+                                                disabled={driverVehicleEnabled && !!formData.use_salary_list}
+                                                readOnly={driverVehicleEnabled && !!formData.use_salary_list}
                                             />
-                                            {formData.use_salary_list && (
+                                            {driverVehicleEnabled && formData.use_salary_list && (
                                                 <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: findEmployeeSalaryRate(formData, salaryRates) ? '#047857' : '#b45309' }}>
                                                     {findEmployeeSalaryRate(formData, salaryRates)
                                                         ? 'Nominal mengikuti Daftar Gaji sesuai tipe gaji, peran, divisi, departemen, jabatan, dan jenis mobil.'
@@ -1901,6 +1833,13 @@ export default function AdminEmployees() {
                                                 Jika satuan lembur per menit, tarif per menit = tarif ini ÷ 60.
                                             </div>
                                         </div>
+                                        <div className="form-group">
+                                            <label className="form-label">Uang Makan Lembur (Rp)</label>
+                                            <input {...moneyInputProps('overtime_meal_allowance')} />
+                                            <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.35rem' }}>
+                                                Dibayar per hari lembur, bersama gaji bulanan atau mingguan.
+                                            </div>
+                                        </div>
 
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(234,88,12,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(234,88,12,0.2)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -1937,6 +1876,7 @@ export default function AdminEmployees() {
                                         </div>
 
                                         {/* Driver Toggle */}
+                                        {driverVehicleEnabled && (
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(168,85,247,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(168,85,247,0.2)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: formData.is_driver ? '1rem' : 0 }}>
                                                 <label style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
@@ -1965,7 +1905,9 @@ export default function AdminEmployees() {
                                                         <Icon name="Truck" size={16} inline /> Supir & Kenek
                                                     </span>
                                                     <div style={{ fontSize: '0.75rem', color: 'var(--gray-400)', marginTop: 2 }}>
-                                                        Aktifkan jika karyawan ini adalah supir atau kenek. Menu tracking pengiriman ikut terbuka.
+                                                        {visitTrackingEnabled
+                                                            ? 'Aktifkan jika karyawan ini adalah supir atau kenek. Menu tracking pengiriman ikut terbuka.'
+                                                            : 'Aktifkan jika karyawan ini adalah supir atau kenek.'}
                                                     </div>
                                                 </div>
                                             </div>
@@ -2032,8 +1974,10 @@ export default function AdminEmployees() {
                                                 </div>
                                             )}
                                         </div>
+                                        )}
 
                                         {/* Collector Toggle */}
+                                        {visitTrackingEnabled && (
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(245,158,11,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(245,158,11,0.2)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                                                 <label style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
@@ -2067,8 +2011,10 @@ export default function AdminEmployees() {
                                                 </div>
                                             </div>
                                         </div>
+                                        )}
 
                                         {/* Sales Toggle */}
+                                        {visitTrackingEnabled && (
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(16,185,129,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(16,185,129,0.2)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                                                 <label style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
@@ -2102,8 +2048,10 @@ export default function AdminEmployees() {
                                                 </div>
                                             </div>
                                         </div>
+                                        )}
 
                                         {/* Tracking App Access Toggle */}
+                                        {visitTrackingEnabled && (
                                         <div style={{ gridColumn: '1 / -1', padding: '1rem', background: 'rgba(20,184,166,0.08)', borderRadius: 'var(--radius-md)', border: '1px solid rgba(20,184,166,0.2)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                                                 <label style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
@@ -2137,6 +2085,7 @@ export default function AdminEmployees() {
                                                 </div>
                                             </div>
                                         </div>
+                                        )}
                                         <div style={{ gridColumn: '1 / -1', padding: '0.75rem', background: 'rgba(59,130,246,0.1)', borderRadius: 'var(--radius-md)', fontSize: '0.82rem', color: 'var(--gray-300)' }}>
                                             <Icon name="Info" size={16} inline /> <strong>Info tipe gaji:</strong><br />
                                             • <strong>Harian</strong> = gaji per hari × jumlah hari hadir (absensi)<br />

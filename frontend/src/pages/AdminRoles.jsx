@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { rolesAPI } from '../utils/api';
+import { useSettings } from '../context/SettingsContext';
 import Icon from '../components/Icon';
 
 export default function AdminRoles() {
+    const { driverVehicleEnabled } = useSettings();
     const [roles, setRoles] = useState([]);
     const [permissions, setPermissions] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -266,7 +268,7 @@ export default function AdminRoles() {
                             </tr>
                         </thead>
                         <tbody>
-                            {roles.map((role) => (
+                            {roles.filter((role) => driverVehicleEnabled || role.name !== 'driver_activity').map((role) => (
                                 <tr key={role.id}>
                                     <td data-label="Nama Role"><code style={{ background: 'var(--surface-300)', padding: '0.2rem 0.4rem', borderRadius: '4px' }}>{role.name}</code></td>
                                     <td data-label="Label" style={{ fontWeight: 600 }}>{role.label}</td>

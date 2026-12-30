@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { vehicleTypesAPI } from '../utils/api';
+import { formatMoneyInput, moneyNumber, parseMoneyInput } from '../utils/money';
 import Icon from '../components/Icon';
 
 export default function AdminVehicleTypes() {
@@ -58,7 +59,7 @@ export default function AdminVehicleTypes() {
             const payload = {
                 name: formData.name,
                 description: formData.description,
-                daily_rate: parseFloat(formData.daily_rate) || 0
+                daily_rate: moneyNumber(formData.daily_rate)
             };
             if (formData.id) {
                 await vehicleTypesAPI.update(formData.id, payload);
@@ -215,12 +216,12 @@ export default function AdminVehicleTypes() {
                                 <div className="form-group">
                                     <label className="form-label">Tarif Gaji Harian Supir (Rp)</label>
                                     <input 
-                                        type="number" 
+                                        type="text"
+                                        inputMode="decimal"
                                         className="form-input" 
-                                        value={formData.daily_rate} 
-                                        onChange={e => setFormData({...formData, daily_rate: e.target.value})} 
-                                        placeholder="Contoh: 150000"
-                                        min="0"
+                                        value={formatMoneyInput(formData.daily_rate)} 
+                                        onChange={e => setFormData({...formData, daily_rate: parseMoneyInput(e.target.value)})} 
+                                        placeholder="Contoh: 150.000"
                                     />
                                     <small style={{ color: 'var(--gray-400)', fontSize: '0.75rem', marginTop: '0.25rem', display: 'block' }}>
                                         Tarif harian standar supir jika membawa kendaraan jenis ini (misal: Fuso Rp 150.000, Tronton Rp 200.000).

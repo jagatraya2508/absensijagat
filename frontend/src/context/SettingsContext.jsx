@@ -119,9 +119,7 @@ export function SettingsProvider({ children }) {
         try {
             const data = await settingsAPI.getAll();
             if (data) {
-                if (data.app_logo) {
-                    setSettings(data);
-                }
+                setSettings(prev => ({ ...prev, ...data }));
                 // Apply saved theme colors
                 const primary = data.theme_primary_color || DEFAULT_THEME.primary;
                 const bg = data.theme_bg_color || DEFAULT_THEME.bg;
@@ -207,6 +205,24 @@ export function SettingsProvider({ children }) {
         }
     };
 
+    const updateDriverVehicleFeatures = async (enabled) => {
+        const data = await settingsAPI.updateDriverVehicleFeatures(enabled);
+        setSettings(prev => ({
+            ...prev,
+            driver_vehicle_features_enabled: data.driver_vehicle_features_enabled
+        }));
+        return data;
+    };
+
+    const updateVisitTracking = async (enabled) => {
+        const data = await settingsAPI.updateVisitTracking(enabled);
+        setSettings(prev => ({
+            ...prev,
+            visit_tracking_enabled: data.visit_tracking_enabled
+        }));
+        return data;
+    };
+
     const updatePayslipShowLogo = async (showLogo) => {
         const value = showLogo ? 'true' : 'false';
         await settingsAPI.updatePayslipLogo(showLogo);
@@ -252,6 +268,10 @@ export function SettingsProvider({ children }) {
     return (
         <SettingsContext.Provider value={{
             settings, loading, fetchSettings, updateLogo, removeLogo, updateLoginBrand, updatePayslipShowLogo, updatePayslipFields,
+            driverVehicleEnabled: settings.driver_vehicle_features_enabled !== 'false',
+            updateDriverVehicleFeatures,
+            visitTrackingEnabled: settings.visit_tracking_enabled !== 'false',
+            updateVisitTracking,
             themeColors, updateTheme, previewTheme, resetPreview,
             companyName, updateCompanyName,
             DEFAULT_THEME
